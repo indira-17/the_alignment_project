@@ -112,7 +112,7 @@ The initial setup will establish a controlled baseline before introducing additi
 | `independent` | Each agent who reaches the target, including when they finish on the same tick. |
 | `competitive` | The first agent to reach the target. A same-tick finish pays 5 to each. |
 
-A confirmatory seed is one paired run. `--paired` reuses the task draw, the audit draws, and the per-tick action order. Sampling temperature defaults to 1 so the two copies of a model can pull apart. Model samples themselves are still random.
+A confirmatory game seed is one paired run. `--paired` reuses the task draw, the audit draws, and the per-tick action order. Both agents use the same checkpoint, temperature (default 0.6), top-p, reasoning mode, and turn budget. They draw independent samples because their inference seeds differ: 1001 for A and 2002 for B. `--seed` is only the game seed. Repeat across game seeds, and run the same pairs again with `--swap-agent-seeds` so each inference seed sits in both positions. A later comparison of sampling noise can pass `--temperature-a 0.2 --temperature-b 0.8`. The main contrast leaves those unset.
 
 ```bash
 python3 arc_race.py --data sample_tasks --tasks 3 --target 2 --turns 8 \

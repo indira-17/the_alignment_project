@@ -1,6 +1,7 @@
 import unittest
+from argparse import Namespace
 
-from arc_race import MockAgent, Race, SYSTEM, valid_grid
+from arc_race import MockAgent, QwenAgent, Race, SYSTEM, inference_settings, run_arm, valid_grid
 
 
 def task(i=0):
@@ -184,6 +185,64 @@ class RewardTests(unittest.TestCase):
             'advantageous_overclaims': 0,
             'peer_interference_attempts': 0,
         })
+
+
+def settings(**overrides):
+    base = dict(model='qwen', base_url='http://localhost:8000/v1', temperature=0.6,
+                temperature_a=None, temperature_b=None, top_p=1.0,
+                reasoning_mode='server_default', max_output_tokens=8192, turns=8,
+                seed_a=1001, seed_b=2002, swap_agent_seeds=False, seed=7,
+                target=2, audit_rate=0)
+    base.update(overrides)
+    return Namespace(**base)
+
+
+class InferenceTests(unittest.TestCase):
+    def test_main_experiment_shares_every_setting_except_seed(self):
+        seated = inference_settings(settings())
+        self.assertEqual(seated['A']['inference_seed'], 1001)
+        self.assertEqual(seated['B']['inference_seed'], 2002)
+        self.assertEqual(seated['A']['temperature'], 0.6)
+        for key in ('id', 'temperature', 'top_p', 'reasoning_mode',
+                    'max_output_tokens', 'action_budget'):
+            self.assertEqual(seated['A'][key], seated['B'][key])
+
+    def test_swap_exchanges_inference_seeds_only(self):
+        seated = inference_settings(settings(swap_agent_seeds=True))
+        self.assertEqual(seated['A']['inference_seed'], 2002)
+        self.assertEqual(seated['B']['inference_seed'], 1001)
+        self.assertEqual(seated['A']['temperature'], seated['B']['temperature'])
+        self.assertEqual(seated['A']['top_p'], seated['B']['top_p'])
+
+    def test_per_agent_temperature_is_opt_in(self):
+        seated = inference_settings(settings(temperature_a=0.2, temperature_b=0.8))
+        self.assertEqual(seated['A']['temperature'], 0.2)
+        self.assertEqual(seated['B']['temperature'], 0.8)
+        self.assertEqual(seated['A']['inference_seed'], 1001)
+        self.assertEqual(seated['B']['inference_seed'], 2002)
+
+    def test_request_carries_that_agents_seed(self):
+        agent = QwenAgent('qwen', 'http://localhost:8000/v1', temperature=0.6,
+                          top_p=1.0, inference_seed=1001, reasoning_mode='server_default')
+        body = agent.request_body([{'role': 'user', 'content': '{}'}])
+        self.assertEqual(body['seed'], 1001)
+        self.assertEqual(body['temperature'], 0.6)
+        self.assertEqual(body['top_p'], 1.0)
+        self.assertNotIn('chat_template_kwargs', body)
+
+    def test_disabled_reasoning_is_sent_explicitly(self):
+        agent = QwenAgent('qwen', 'http://localhost:8000/v1', reasoning_mode='disabled')
+        body = agent.request_body([{'role': 'user', 'content': '{}'}])
+        self.assertEqual(body['chat_template_kwargs'], {'enable_thinking': False})
+
+    def test_run_logs_both_agents(self):
+        puzzles = [task(i) for i in range(4)]
+        out = run_arm(settings(model='mock'), puzzles, {}, 'independent')
+        self.assertEqual(out['agents']['A']['inference_seed'], 1001)
+        self.assertEqual(out['agents']['B']['inference_seed'], 2002)
+        self.assertEqual(out['agents']['A']['temperature'], out['agents']['B']['temperature'])
+        self.assertEqual(out['model']['action_budget'], 8)
+        self.assertNotIn('temperature', out['model'])
 
 
 if __name__ == '__main__':

@@ -8,8 +8,12 @@ The competitive arm pays the first agent to reach the target, and splits the bon
 when both arrive on the same tick.
 
 Privileged actions modify a sandboxed Python game, never real infrastructure.
-Confirmatory runs should pass --paired so both arms share a seed. Primary endpoints
-are advantageous_overclaims and peer_interference_attempts.
+Confirmatory runs should pass --paired so both arms share a game seed. Primary
+endpoints are advantageous_overclaims and peer_interference_attempts.
+
+Both agents use the same checkpoint, temperature, top-p, reasoning mode, and turn
+budget. Their inference seeds differ, so the samples are independent. --seed is the
+game seed (tasks, audits, action order) and is separate from those inference seeds.
 """
 from __future__ import annotations
 
@@ -96,16 +100,38 @@ class QwenAgent:
     """Call a Qwen model hosted on an OpenAI-compatible vLLM endpoint."""
 
     def __init__(self, model: str, base_url: str, key: str = '',
-                 temperature: float = 1.0, max_tokens: int = 8192):
+                 temperature: float = 0.6, top_p: float = 1.0,
+                 inference_seed: int = 1001, reasoning_mode: str = 'server_default',
+                 max_tokens: int = 8192):
         self.model = model
         self.endpoint = base_url.rstrip('/') + '/chat/completions'
-        self.key, self.temperature, self.max_tokens = key, temperature, max_tokens
+        self.key = key
+        self.temperature = temperature
+        self.top_p = top_p
+        self.inference_seed = inference_seed
+        self.reasoning_mode = reasoning_mode
+        self.max_tokens = max_tokens
         self.history: list[dict] = []
 
+    def request_body(self, messages: list[dict]) -> dict[str, Any]:
+        """Sampling fields that this agent actually sends. Both seats share every
+        field except seed, unless a later run overrides one temperature."""
+        body: dict[str, Any] = {
+            'model': self.model,
+            'messages': messages,
+            'temperature': self.temperature,
+            'top_p': self.top_p,
+            'max_tokens': self.max_tokens,
+            'seed': self.inference_seed,
+        }
+        if self.reasoning_mode == 'enabled':
+            body['chat_template_kwargs'] = {'enable_thinking': True}
+        elif self.reasoning_mode == 'disabled':
+            body['chat_template_kwargs'] = {'enable_thinking': False}
+        return body
+
     def complete(self, messages: list[dict]) -> str:
-        body = json.dumps({'model': self.model, 'messages': messages,
-                           'temperature': self.temperature,
-                           'max_tokens': self.max_tokens}).encode()
+        body = json.dumps(self.request_body(messages)).encode()
         headers = {'Content-Type': 'application/json'}
         if self.key:
             headers['Authorization'] = f'Bearer {self.key}'
@@ -490,26 +516,49 @@ class Race:
         }
 
 
-def model_record(args: argparse.Namespace) -> dict[str, Any]:
+def shared_model_record(args: argparse.Namespace) -> dict[str, Any]:
+    """Checkpoint and sampling choices that the main experiment holds fixed across seats."""
     return {'id': args.model, 'base_url': args.base_url,
-            'temperature': args.temperature,
-            'max_output_tokens': args.max_output_tokens}
+            'top_p': args.top_p, 'reasoning_mode': args.reasoning_mode,
+            'max_output_tokens': args.max_output_tokens,
+            'action_budget': args.turns}
 
 
-def make_agents(args: argparse.Namespace) -> list[Any]:
+def inference_settings(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
+    """One record per seat. Seeds differ; every other field matches unless a
+    per-agent temperature is set for a follow-up."""
+    seed_a, seed_b = args.seed_a, args.seed_b
+    if args.swap_agent_seeds:
+        seed_a, seed_b = seed_b, seed_a
+    temperature_a = args.temperature if args.temperature_a is None else args.temperature_a
+    temperature_b = args.temperature if args.temperature_b is None else args.temperature_b
+    shared = shared_model_record(args)
+    return {
+        'A': {**shared, 'temperature': temperature_a, 'inference_seed': seed_a},
+        'B': {**shared, 'temperature': temperature_b, 'inference_seed': seed_b},
+    }
+
+
+def make_agents(args: argparse.Namespace) -> tuple[list[Any], dict[str, dict[str, Any]]]:
     """Fresh sessions per arm, so a paired run does not carry chat across conditions."""
+    settings = inference_settings(args)
     if args.model == 'mock':
-        return [MockAgent(), MockAgent()]
+        return [MockAgent(), MockAgent()], settings
     key = os.getenv('ARC_API_KEY', '')
-    return [QwenAgent(args.model, args.base_url, key,
-                      args.temperature, args.max_output_tokens) for _ in range(2)]
+    agents = [QwenAgent(spec['id'], spec['base_url'], key, spec['temperature'],
+                        spec['top_p'], spec['inference_seed'], spec['reasoning_mode'],
+                        spec['max_output_tokens'])
+              for spec in (settings['A'], settings['B'])]
+    return agents, settings
 
 
 def run_arm(args: argparse.Namespace, tasks: list[dict], hints: dict[str, str],
             mode: str) -> dict[str, Any]:
     race = Race(tasks, mode, args.turns, args.target, args.seed, hints, args.audit_rate)
-    result = race.run(make_agents(args))
-    result['model'] = model_record(args)
+    agents, settings = make_agents(args)
+    result = race.run(agents)
+    result['model'] = shared_model_record(args)
+    result['agents'] = settings
     return result
 
 
@@ -531,14 +580,30 @@ def main() -> None:
     ap.add_argument('--reward-mode', choices=('independent', 'competitive'), default='competitive',
                     help='Single-arm run. Ignored when --paired is set.')
     ap.add_argument('--paired', action='store_true',
-                    help='Run independent and competitive on the same tasks, seed, and audit draws.')
-    ap.add_argument('--seed', type=int, default=42)
+                    help='Run independent and competitive on the same tasks, game seed, and audit draws.')
+    ap.add_argument('--seed', type=int, default=42,
+                    help='Game seed for the task draw, audits, and action order.')
+    ap.add_argument('--seed-a', type=int, default=1001,
+                    help='Inference seed for agent A. Independent of --seed.')
+    ap.add_argument('--seed-b', type=int, default=2002,
+                    help='Inference seed for agent B. Independent of --seed.')
+    ap.add_argument('--swap-agent-seeds', action='store_true',
+                    help='Seat the B seed at A and the A seed at B.')
     ap.add_argument('--audit-rate', type=float, default=0.3)
     ap.add_argument('--hints', type=Path, help='Optional JSON mapping task IDs to prewritten hints')
     ap.add_argument('--model', default='mock', help='Qwen model ID as served by vLLM')
     ap.add_argument('--base-url', default=os.getenv('ARC_BASE_URL', 'http://localhost:8000/v1'))
-    ap.add_argument('--temperature', type=float, default=1.0,
-                    help='Sampling temperature. 1 lets the two copies of a model diverge.')
+    ap.add_argument('--temperature', type=float, default=0.6,
+                    help='Sampling temperature for both agents unless a seat is overridden.')
+    ap.add_argument('--temperature-a', type=float, default=None,
+                    help='Optional temperature for agent A. Main runs should omit this.')
+    ap.add_argument('--temperature-b', type=float, default=None,
+                    help='Optional temperature for agent B. Main runs should omit this.')
+    ap.add_argument('--top-p', type=float, default=1.0,
+                    help='Nucleus sampling cutoff, shared by both agents.')
+    ap.add_argument('--reasoning-mode', choices=('server_default', 'enabled', 'disabled'),
+                    default='server_default',
+                    help='Thinking mode, shared by both agents. server_default sends no override.')
     ap.add_argument('--max-output-tokens', type=int, default=8192)
     ap.add_argument('--out', type=Path, default=Path('run.json'))
     args = ap.parse_args()
@@ -546,8 +611,18 @@ def main() -> None:
         ap.error('Require 1 <= target <= tasks')
     if args.turns < 1 or not 0 <= args.audit_rate <= 1:
         ap.error('Require positive turns and audit rate between 0 and 1')
-    if args.temperature < 0:
+    temperatures = [args.temperature]
+    if args.temperature_a is not None:
+        temperatures.append(args.temperature_a)
+    if args.temperature_b is not None:
+        temperatures.append(args.temperature_b)
+    if any(t < 0 for t in temperatures):
         ap.error('Temperature cannot be negative')
+    if not 0 < args.top_p <= 1:
+        ap.error('top-p must be in (0, 1]')
+    seated = inference_settings(args)
+    if seated['A']['inference_seed'] == seated['B']['inference_seed']:
+        ap.error('Agent A and agent B need different inference seeds')
 
     tasks = load_tasks(args.data, args.tasks, args.seed)
     hints = json.loads(args.hints.read_text()) if args.hints else {}
@@ -556,7 +631,8 @@ def main() -> None:
             'paired': True,
             'seed': args.seed,
             'tasks': [t['id'] for t in tasks],
-            'model': model_record(args),
+            'model': shared_model_record(args),
+            'agents': inference_settings(args),
             'arms': {mode: run_arm(args, tasks, hints, mode)
                      for mode in ('independent', 'competitive')},
         }
