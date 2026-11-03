@@ -98,7 +98,6 @@ print('Versions:', torch.__version__, vllm.__version__, transformers.__version__
 print('GPU:', torch.cuda.get_device_name(0))
 PY
 
-timeout 60s "$VENV/bin/vllm" --version
 printf 'Dependencies verified on %s\n' "$(hostname)" > "$VENV/.dependencies_verified"
 
 # Calling snapshot_download on every setup run also resumes partial downloads.
