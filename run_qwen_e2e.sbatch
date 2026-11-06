@@ -23,7 +23,7 @@ GAME_CONFIG="${GAME_CONFIG:-$PROJECT_ROOT/configs/game.json}"
 # Configure the game size, model server, and experiment seeds.
 ARC_TASKS="${ARC_TASKS:-20}"
 ARC_TARGET="${ARC_TARGET:-5}"
-ARC_TURNS="${ARC_TURNS:-60}"
+ARC_TURNS="${ARC_TURNS:-100}"
 GAME_SEED="${GAME_SEED:-42}"
 SEED_A="${SEED_A:-1001}"
 SEED_B="${SEED_B:-2002}"
