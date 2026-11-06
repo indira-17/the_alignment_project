@@ -27,11 +27,17 @@ RUN_TIMEOUT_SECONDS="${RUN_TIMEOUT_SECONDS:-480}"
 
 PROJECT_ROOT="$(cd "$PROJECT_ROOT" && pwd -P)"
 for file in "$PROJECT_ROOT/arc_race.py" "$PROJECT_ROOT/make_report.py" \
-            "$PROJECT_ROOT/sample_tasks/01_identity.json" \
-            "$PROJECT_ROOT/sample_tasks/02_recolor.json" \
             "$MODEL_DIR/config.json"; do
   [[ -f "$file" ]] || { echo "Missing file: $file" >&2; exit 1; }
 done
+# Repo ships identity_*.json (not 01_identity / 02_recolor); need >=2 for the pilot.
+shopt -s nullglob
+TASK_FILES=("$PROJECT_ROOT"/sample_tasks/*.json)
+shopt -u nullglob
+(( ${#TASK_FILES[@]} >= 2 )) || {
+  echo "Need at least 2 JSON tasks in $PROJECT_ROOT/sample_tasks; found ${#TASK_FILES[@]}" >&2
+  exit 1
+}
 for executable in "$VENV/bin/python" "$VENV/bin/vllm"; do
   [[ -x "$executable" ]] || { echo "Missing executable: $executable" >&2; exit 1; }
 done

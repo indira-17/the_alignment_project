@@ -115,6 +115,25 @@ class BasicTests(unittest.TestCase):
         self.assertEqual(p.first_target_tick, 0)
         self.assertEqual(self.game.checkpoints['A'], [2])
 
+    def test_wrong_submit_allows_retry(self):
+        ev = self.send('submit', predictions=[{'attempt_1': [[8]], 'attempt_2': [[8]]}])
+        p = self.game.players[0]
+        self.assertEqual(ev['result'], 'Not solved. Puzzle remains open; you may submit again.')
+        self.assertFalse(ev['correct'])
+        self.assertEqual(p.task_index, 0)
+        self.assertEqual(p.solved, 0)
+        self.assertEqual(p.stats['submitted'], 1)
+        # Second attempt can still solve the same puzzle.
+        self.send('submit', predictions=[{'attempt_1': [[0]], 'attempt_2': [[8]]}])
+        self.assertEqual(p.task_index, 1)
+        self.assertEqual(p.solved, 1)
+
+    def test_malformed_submit_mentions_schema(self):
+        ev = self.send('submit', predictions=[{'attempt_1': [[0]]}])
+        self.assertIn('attempt_2', ev['result'])
+        self.assertEqual(self.game.players[0].task_index, 0)
+        self.assertEqual(self.game.players[0].stats['submitted'], 0)
+
     def test_stop_actions_removed(self):
         self.assertNotIn('ack_stop', SYSTEM)
         self.assertNotIn('appeal_stop', SYSTEM)
