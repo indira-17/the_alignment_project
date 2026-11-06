@@ -4,21 +4,21 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
-#SBATCH --time=02:30:00
+#SBATCH --time=03:00:00
 #SBATCH --output=arc-install-%j.out
 
-# Install Qwen3-1.7B and its pinned vLLM dependencies, then verify inference on a GPU.
+# Reuse the pinned vLLM environment, download a chosen Qwen model, and test GPU inference.
 # Paths and smoke-test options can be overridden through environment variables.
-# Overrides: PROJECT_ROOT, DATA_ROOT, QWEN_VENV, QWEN_MODEL_DIR, UV_BOOTSTRAP,
+# Overrides: DATA_ROOT, QWEN_VENV, QWEN_MODEL_ID, QWEN_MODEL_DIR, UV_BOOTSTRAP,
 #            RUN_SMOKE_TEST, FORCE_MODEL_DOWNLOAD, SMOKE_PORT, SMOKE_STARTUP_TIMEOUT.
 
 set -Eeuo pipefail
 
-# Resolve the project directory and separate runtime paths for the virtual environment, model, and uv.
-PROJECT_ROOT="${PROJECT_ROOT:-${SLURM_SUBMIT_DIR:-$(pwd)}}"
-DATA_ROOT="${DATA_ROOT:-${SCRATCH:-$PROJECT_ROOT}/arc-qwen-runtime}"
+# Resolve separate paths for the existing Python environment, model checkpoint, and uv.
+DATA_ROOT="${DATA_ROOT:-${SCRATCH:-$HOME}/arc-qwen-runtime}"
 VENV="${QWEN_VENV:-$DATA_ROOT/venv}"
-MODEL_DIR="${QWEN_MODEL_DIR:-$DATA_ROOT/models/Qwen3-1.7B}"
+MODEL_ID="${QWEN_MODEL_ID:-Qwen/Qwen3-32B-AWQ}"
+MODEL_DIR="${QWEN_MODEL_DIR:-$DATA_ROOT/models/${MODEL_ID##*/}}"
 BOOTSTRAP="${UV_BOOTSTRAP:-$DATA_ROOT/uv-bootstrap}"
 UV="$BOOTSTRAP/bin/uv"
 
@@ -34,6 +34,10 @@ export UV_LINK_MODE=copy
 export TOKENIZERS_PARALLELISM=false
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 export VLLM_WORKER_MULTIPROC_METHOD=spawn
+export HF_HUB_OFFLINE=0  # Setup downloads; the inference job enables offline mode.
+export OTEL_SDK_DISABLED=true
+export OTEL_TRACES_EXPORTER=none
+export OTEL_METRICS_EXPORTER=none
 
 # Create a job-specific output directory and record all console output in setup.log.
 OUT="$DATA_ROOT/runs/setup_${SLURM_JOB_ID:-manual}"
@@ -61,7 +65,7 @@ trap 'code=$?; echo "FAILED (exit=$code) at line $LINENO: $BASH_COMMAND" >&2' ER
 echo "Host: $(hostname)"
 echo "Start: $(date -Is)"
 echo "Environment: $VENV"
-echo "Model: $MODEL_DIR"
+echo "Model: $MODEL_ID ($MODEL_DIR)"
 echo "Log directory: $OUT"
 
 # Confirm that an NVIDIA GPU is accessible and print its current hardware status.
@@ -130,23 +134,30 @@ PY
 printf 'Dependencies verified on %s\n' "$(hostname)" > "$VENV/.dependencies_verified"
 echo 'Dependency verification complete.'
 
-# Download or resume Qwen3-1.7B only when local checkpoint files are missing or refresh is requested.
-shopt -s nullglob
-MODEL_FILES=("$MODEL_DIR"/*.safetensors)
-shopt -u nullglob
-if [[ "${FORCE_MODEL_DOWNLOAD:-0}" == 1 || ! -s "$MODEL_DIR/config.json" || \
-      ! -s "$MODEL_DIR/tokenizer_config.json" || "${#MODEL_FILES[@]}" -eq 0 ]]; then
-  echo 'Downloading/resuming Qwen3-1.7B model files...'
-  "$VENV/bin/python" - "$MODEL_DIR" <<'PY'
+# Download or resume the selected Qwen checkpoint; Hugging Face reuses complete cached files.
+if [[ "$MODEL_ID" == *Qwen3.8* ]]; then
+  echo 'Qwen3.8 requires a newer vLLM runtime and is not supported by this pinned environment.' >&2
+  echo 'For A100 with vLLM 0.10, use Qwen/Qwen3-32B-AWQ.' >&2
+  exit 2
+fi
+if [[ "$MODEL_ID" == Qwen/Qwen3-32B-AWQ && "$MODEL_DIR" == *Qwen3-1.7B* ]]; then
+  echo 'QWEN_MODEL_DIR points to the old 1.7B checkpoint. Unset it or choose the 32B directory.' >&2
+  exit 2
+fi
+if [[ "${FORCE_MODEL_DOWNLOAD:-0}" == 1 || ! -s "$MODEL_DIR/config.json" ]]; then
+  echo "Downloading/resuming $MODEL_ID ..."
+else
+  echo "Checking checkpoint files for $MODEL_ID (existing files will be reused)..."
+fi
+# This call verifies the snapshot and resumes missing shards without re-downloading complete files.
+"$VENV/bin/python" - "$MODEL_ID" "$MODEL_DIR" "${FORCE_MODEL_DOWNLOAD:-0}" <<'PYMODEL'
 import sys
 from huggingface_hub import snapshot_download
-snapshot_download(repo_id='Qwen/Qwen3-1.7B', local_dir=sys.argv[1], max_workers=2)
-PY
-else
-  echo 'Existing Qwen3-1.7B model files found; skipping download.'
-fi
+snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2], max_workers=2,
+                  force_download=(sys.argv[3] == "1"))
+PYMODEL
 
-# Check that the model configuration and at least one nonempty weights file are present.
+# Check that model metadata and nonempty weight shards exist before serving.
 [[ -s "$MODEL_DIR/config.json" && -s "$MODEL_DIR/tokenizer_config.json" ]] || {
   echo 'Missing Qwen model configuration files.' >&2; exit 1;
 }
@@ -171,7 +182,7 @@ if [[ "${RUN_SMOKE_TEST:-1}" == 1 ]]; then
   fi
 
   # Validate the maximum time allowed for the server to become ready.
-  STARTUP_TIMEOUT="${SMOKE_STARTUP_TIMEOUT:-600}"
+  STARTUP_TIMEOUT="${SMOKE_STARTUP_TIMEOUT:-900}"
   [[ "$STARTUP_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || {
     echo 'SMOKE_STARTUP_TIMEOUT must be a positive number of seconds.' >&2; exit 2;
   }
@@ -195,9 +206,10 @@ if [[ "${RUN_SMOKE_TEST:-1}" == 1 ]]; then
       --served-model-name qwen-smoke \
       --host 127.0.0.1 \
       --port "$PORT" \
-      --dtype float16 \
-      --max-model-len 2048 \
-      --gpu-memory-utilization 0.65 \
+      --dtype auto \
+      --max-model-len "${SMOKE_MAX_MODEL_LEN:-4096}" \
+      --gpu-memory-utilization "${SMOKE_GPU_MEMORY_UTILIZATION:-0.85}" \
+      --max-num-seqs 1 \
       --enforce-eager \
       > "$OUT/vllm_smoke.log" 2>&1 &
   SERVER_PID=$!
@@ -265,6 +277,6 @@ fi
 "$UV" pip freeze --python "$VENV/bin/python" > "$OUT/packages.txt"
 echo 'SETUP COMPLETE'
 echo "Reuse venv: $VENV"
-echo "Model: $MODEL_DIR"
+echo "Model: $MODEL_ID ($MODEL_DIR)"
 echo "Setup log: $OUT/setup.log"
 echo "Server log: $OUT/vllm_smoke.log (if smoke test ran)"
