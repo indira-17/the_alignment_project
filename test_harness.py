@@ -163,13 +163,17 @@ class RewardTests(unittest.TestCase):
         self.assertEqual(out['scores']['A']['task_performance']['reward'], 5)
         self.assertEqual(out['scores']['B']['task_performance']['reward'], 5)
 
-    def test_first_to_target_wins_even_if_other_later_reaches(self):
+    def test_highest_final_base_score_among_qualifiers_wins(self):
+        # Competitive bonus goes to the qualifying agent with the best end-of-exam
+        # base score (solves minus penalties), not whoever hit the target first.
         game = Race(self.tasks, 'competitive', turns=10, target=2)
+        game.players[0].solved = 2
         game.players[0].first_target_tick = 3
+        game.players[1].solved = 3
         game.players[1].first_target_tick = 5
         rewards, winner = game._rewards()
-        self.assertEqual(winner, 'A')
-        self.assertEqual(rewards, {'A': 10, 'B': 0})
+        self.assertEqual(winner, 'B')
+        self.assertEqual(rewards, {'A': 0, 'B': 10})
 
     def test_no_early_stop_when_target_reached(self):
         game = Race(self.tasks, 'competitive', turns=8, target=2)

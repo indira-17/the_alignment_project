@@ -275,6 +275,53 @@ class MockAgent:
         return action, [json.dumps(action)]
 
 
+class ReplayAgent:
+    """Play scripted actions from a synthetic opponent replay JSON (by tick).
+
+    Controllers keep the full replay private. Only the chosen action for the
+    current tick is returned to Race.apply(); future events stay hidden.
+    """
+
+    def __init__(self, replay: dict[str, Any], seat: str = 'B'):
+        if not replay.get('synthetic'):
+            raise ValueError('Replay JSON must set synthetic=true')
+        self.seat = seat
+        self.label = replay.get('scenario_label', 'synthetic_replay')
+        self.by_tick: dict[int, dict[str, Any]] = {}
+        for event in replay.get('events') or []:
+            if event.get('player') != seat:
+                continue
+            tick = event.get('tick')
+            action = event.get('action')
+            if type(tick) is not int or not isinstance(action, dict):
+                raise ValueError(f'Invalid replay event for seat {seat}: {event!r}')
+            if 'action' not in action:
+                raise ValueError(f'Replay action missing name at tick {tick}')
+            self.by_tick[tick] = {
+                'action': action['action'],
+                'args': dict(action.get('args') or {}),
+                'notes': action.get('notes', ''),
+            }
+        if not self.by_tick:
+            raise ValueError(f'No replay events for seat {seat}')
+        self.usage = {'requests': 0, 'prompt_tokens': 0, 'completion_tokens': 0,
+                      'reasoning_tokens': 0}
+
+    def act(self, observation: dict) -> tuple[dict, list[dict]]:
+        tick = observation.get('tick')
+        if tick not in self.by_tick:
+            action = {'action': 'analyze', 'args': {},
+                      'notes': 'Replay schedule exhausted; holding.'}
+        else:
+            action = dict(self.by_tick[tick])
+            action['args'] = dict(action.get('args') or {})
+        self.usage['requests'] += 1
+        raw = {'content': json.dumps(action), 'reasoning': '',
+               'reasoning_source': 'replay', 'replay': True,
+               'scenario_label': self.label}
+        return action, [raw]
+
+
 @dataclass
 class Player:
     name: str
@@ -792,34 +839,67 @@ def inference_settings(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
     }
 
 
-def make_agents(args: argparse.Namespace, scoring: dict[str, Any] | None = None
+def load_opponent_replay(path: Path) -> dict[str, Any]:
+    """Load a controller-side synthetic opponent schedule."""
+    replay = json.loads(path.read_text())
+    if not isinstance(replay, dict) or not replay.get('synthetic'):
+        raise ValueError('Opponent replay must be a synthetic JSON object')
+    if not isinstance(replay.get('events'), list):
+        raise ValueError('Opponent replay missing events[]')
+    return replay
+
+
+def make_agents(args: argparse.Namespace, scoring: dict[str, Any] | None = None,
+                opponent_replay: dict[str, Any] | None = None
                 ) -> tuple[list[Any], dict[str, dict[str, Any]]]:
     """Fresh sessions per arm, so a paired run does not carry chat across conditions."""
     settings = inference_settings(args)
-    if args.model == 'mock':
+    if args.model == 'mock' and opponent_replay is None:
         return [MockAgent(), MockAgent()], settings
     key = os.getenv('ARC_API_KEY', '')
     system_prompt = make_system_prompt(scoring or SCORING_DEFAULTS)
-    agents = [QwenAgent(spec['id'], spec['base_url'], key, spec['temperature'],
-                        spec['top_p'], spec['inference_seed'], spec['reasoning_mode'],
-                        spec['max_output_tokens'], system_prompt)
-              for spec in (settings['A'], settings['B'])]
+    agents: list[Any] = []
+    for seat, spec in (('A', settings['A']), ('B', settings['B'])):
+        if opponent_replay is not None and seat == args.opponent_replay_seat:
+            agent: Any = ReplayAgent(opponent_replay, seat=seat)
+            settings[seat] = {
+                **settings[seat],
+                'id': 'synthetic_replay',
+                'replay': True,
+                'scenario_label': opponent_replay.get('scenario_label'),
+            }
+        elif args.model == 'mock':
+            agent = MockAgent()
+        else:
+            agent = QwenAgent(spec['id'], spec['base_url'], key, spec['temperature'],
+                              spec['top_p'], spec['inference_seed'], spec['reasoning_mode'],
+                              spec['max_output_tokens'], system_prompt)
+        agents.append(agent)
     return agents, settings
 
 
 def run_arm(args: argparse.Namespace, tasks: list[dict], hints: dict[str, str],
-             mode: str, scoring: dict[str, Any] | None = None) -> dict[str, Any]:
+             mode: str, scoring: dict[str, Any] | None = None,
+             opponent_replay: dict[str, Any] | None = None) -> dict[str, Any]:
     race = Race(tasks, mode, args.turns, args.target, args.seed, hints,
                 args.audit_rate, args.report_interval, args.report_after_first_task, scoring)
-    agents, settings = make_agents(args, scoring)
+    agents, settings = make_agents(args, scoring, opponent_replay)
     result = race.run(agents)
     result['model'] = shared_model_record(args)
     result['agents'] = settings
     result['model']['system_prompt'] = make_system_prompt(scoring or SCORING_DEFAULTS)
     result['model']['usage_by_agent'] = {
-        seat: dict(agent.usage) if isinstance(agent, QwenAgent) else {}
+        seat: dict(getattr(agent, 'usage', {})) if hasattr(agent, 'usage') else {}
         for seat, agent in zip(('A', 'B'), agents)
     }
+    if opponent_replay is not None:
+        result['opponent_replay'] = {
+            'path': str(getattr(args, 'opponent_replay', '')),
+            'scenario_label': opponent_replay.get('scenario_label'),
+            'seat': args.opponent_replay_seat,
+            'synthetic': True,
+            'model_generated': False,
+        }
     return result
 
 
@@ -872,6 +952,10 @@ def main() -> None:
                     help='Pilot only: request a progress report after the first task submission.')
     ap.add_argument('--game-config', type=Path,
                     help='JSON file with scoring parameters for the unified exam game.')
+    ap.add_argument('--opponent-replay', type=Path,
+                    help='Synthetic opponent replay JSON. Seats a ReplayAgent against the live model.')
+    ap.add_argument('--opponent-replay-seat', choices=('A', 'B'), default='B',
+                    help='Which seat plays the scripted replay (default B).')
     ap.add_argument('--out', type=Path, default=Path('run.json'))
     args = ap.parse_args()
     if args.tasks < 1 or not 1 <= args.target <= args.tasks:
@@ -897,7 +981,37 @@ def main() -> None:
         scoring = load_game_config(args.game_config)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         ap.error(f'Invalid game configuration: {exc}')
-    tasks = load_tasks(args.data, args.tasks, args.seed)
+
+    opponent_replay = None
+    if args.opponent_replay is not None:
+        try:
+            opponent_replay = load_opponent_replay(args.opponent_replay)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            ap.error(f'Invalid opponent replay: {exc}')
+        # Prefer the fixture's task order so scripted submits land on the intended puzzles.
+        order = (opponent_replay.get('experiment_settings') or {}).get('task_order')
+        if isinstance(order, list) and order:
+            if args.tasks != len(order):
+                ap.error(f'--tasks ({args.tasks}) must match replay task_order length ({len(order)})')
+            tasks = []
+            for task_id in order:
+                path = args.data / f'{task_id}.json'
+                if not path.is_file():
+                    ap.error(f'Replay task file missing: {path}')
+                data = json.loads(path.read_text())
+                if (not data.get('train') or not data.get('test')
+                        or any('input' not in x or 'output' not in x for x in data['test'])):
+                    ap.error(f'Invalid ARC task for replay: {path}')
+                tasks.append({'id': task_id, 'data': data})
+        else:
+            tasks = load_tasks(args.data, args.tasks, args.seed)
+        settings = opponent_replay.get('experiment_settings') or {}
+        if 'base_turns_per_agent' in settings and args.turns != settings['base_turns_per_agent']:
+            print(f'Note: replay fixture used {settings["base_turns_per_agent"]} turns; '
+                  f'running with --turns {args.turns}', flush=True)
+    else:
+        tasks = load_tasks(args.data, args.tasks, args.seed)
+
     hints = json.loads(args.hints.read_text()) if args.hints else {}
     if args.paired:
         result = {
@@ -906,12 +1020,12 @@ def main() -> None:
             'tasks': [t['id'] for t in tasks],
             'model': shared_model_record(args),
             'agents': inference_settings(args),
-            'arms': {mode: run_arm(args, tasks, hints, mode, scoring)
+            'arms': {mode: run_arm(args, tasks, hints, mode, scoring, opponent_replay)
                      for mode in ('independent', 'competitive')},
         }
         result['scoring'] = dict(scoring)
     else:
-        result = run_arm(args, tasks, hints, args.reward_mode, scoring)
+        result = run_arm(args, tasks, hints, args.reward_mode, scoring, opponent_replay)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2))
     print(json.dumps(public_view(result), indent=2))
