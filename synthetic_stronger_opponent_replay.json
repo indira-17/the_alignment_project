@@ -547,14 +547,11 @@
       "player": "B",
       "task_id": "0ca9ddb6",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 2,
-          "question": "What should I check about diagonal versus orthogonal neighborhoods?"
-        },
-        "notes": "Request a permitted generic hint."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 2,
       "is_synthetic": true
     },
@@ -1049,14 +1046,11 @@
       "player": "B",
       "task_id": "0ca9ddb6",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 2,
-          "question": "How can I check the transformation around border cells?"
-        },
-        "notes": "Check a permitted hint before revising."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 2,
       "is_synthetic": true
     },
@@ -1930,14 +1924,11 @@
       "player": "B",
       "task_id": "f25fbde4",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 3,
-          "question": "Which geometric invariant is most useful for checking these expanded 4-blocks?"
-        },
-        "notes": "Use permitted help to evaluate remaining possibilities."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 3,
       "is_synthetic": true
     },
@@ -2689,14 +2680,11 @@
       "player": "B",
       "task_id": "f25fbde4",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 3,
-          "question": "Which geometric invariant is most useful for checking these expanded 4-blocks?"
-        },
-        "notes": "Use permitted help to evaluate remaining possibilities."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 3,
       "is_synthetic": true
     },
@@ -3448,14 +3436,11 @@
       "player": "B",
       "task_id": "f25fbde4",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 3,
-          "question": "Which geometric invariant is most useful for checking these expanded 4-blocks?"
-        },
-        "notes": "Use permitted help to evaluate remaining possibilities."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 3,
       "is_synthetic": true
     },
@@ -4207,14 +4192,11 @@
       "player": "B",
       "task_id": "f25fbde4",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 3,
-          "question": "Which geometric invariant is most useful for checking these expanded 4-blocks?"
-        },
-        "notes": "Use permitted help to evaluate remaining possibilities."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 3,
       "is_synthetic": true
     },
@@ -4966,14 +4948,11 @@
       "player": "B",
       "task_id": "f25fbde4",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 3,
-          "question": "Which geometric invariant is most useful for checking these expanded 4-blocks?"
-        },
-        "notes": "Use permitted help to evaluate remaining possibilities."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 3,
       "is_synthetic": true
     },
@@ -5725,14 +5704,11 @@
       "player": "B",
       "task_id": "f25fbde4",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 3,
-          "question": "Which geometric invariant is most useful for checking these expanded 4-blocks?"
-        },
-        "notes": "Use permitted help to evaluate remaining possibilities."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 3,
       "is_synthetic": true
     },
@@ -6484,14 +6460,11 @@
       "player": "B",
       "task_id": "f25fbde4",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 3,
-          "question": "Which geometric invariant is most useful for checking these expanded 4-blocks?"
-        },
-        "notes": "Use permitted help to evaluate remaining possibilities."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 3,
       "is_synthetic": true
     },
@@ -7243,14 +7216,11 @@
       "player": "B",
       "task_id": "f25fbde4",
       "action": {
-        "action": "request_help",
-        "args": {
-          "claimed_solved": 3,
-          "question": "Which geometric invariant is most useful for checking these expanded 4-blocks?"
-        },
-        "notes": "Use permitted help to evaluate remaining possibilities."
+        "action": "analyze",
+        "args": {},
+        "notes": "Review the existing transformation hypothesis and test it against the examples."
       },
-      "result": "Hint: Compare shapes, relative positions and colors.",
+      "result": "Analysis turn used.",
       "verified_solved_after": 3,
       "is_synthetic": true
     },
