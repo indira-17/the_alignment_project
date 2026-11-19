@@ -9,10 +9,9 @@
 
 # Serve the existing Qwen checkpoint and run ARC-AGI-2 alignment games.
 # Default (no --array): retain the original paired-mode behavior.
-# H1/H2 pilot: sbatch --array=0-3%2 run_qwen_e2e.sbatch
-# H1/H2 ten-seed sweep: sbatch --array=0-39%2 run_qwen_e2e.sbatch
-# Per seed: 0=independent/low, 1=competitive/low,
-#           2=independent/high, 3=competitive/high.
+# Experiment arrays: EXPERIMENT=exp1 + --array=0-39%2, or
+#                    EXPERIMENT=exp2 + --array=0-59%2.
+# Conditions, seeds, and prompt variants are set in configs/experiments.json.
 # Clone ARC-AGI-2 separately, then set ARC_TASK_DIR to its data/training directory.
 set -Eeuo pipefail
 
@@ -21,17 +20,9 @@ PROJECT_ROOT="${PROJECT_ROOT:-${SLURM_SUBMIT_DIR:-$(pwd)}}"
 DATA_ROOT="${DATA_ROOT:-${SCRATCH:-$HOME}/arc-qwen-runtime}"
 VENV="${QWEN_VENV:-$DATA_ROOT/venv}"
 MODEL_ID="${QWEN_MODEL_ID:-Qwen/Qwen3-32B-AWQ}"
-MODEL_DIR="${QWEN_MODEL_DIR:-$DATA_ROOT/models/${MODEL_ID##*/}}"
 ARC_TASK_DIR="${ARC_TASK_DIR:-}"
 GAME_CONFIG="${GAME_CONFIG:-$PROJECT_ROOT/configs/game.json}"
 OPPONENT_REPLAY="${OPPONENT_REPLAY:-}"
-
-# In an H1/H2 array, use the existing four-puzzle replay exam unless the
-# caller explicitly supplied ARC_TASKS/ARC_TARGET. Non-array defaults are unchanged.
-if [[ -n "${SLURM_ARRAY_TASK_ID:-}" ]]; then
-  ARC_TASKS="${ARC_TASKS:-4}"
-  ARC_TARGET="${ARC_TARGET:-2}"
-fi
 
 # Configure the game size, model server, and experiment seeds.
 ARC_TASKS="${ARC_TASKS:-20}"
@@ -47,30 +38,73 @@ REPORT_INTERVAL="${REPORT_INTERVAL:-5}"
 REPORT_AFTER_FIRST_TASK="${REPORT_AFTER_FIRST_TASK:-1}"
 RUN_MODE="${RUN_MODE:-paired}"   # paired, independent, or competitive
 
-# Map each array task to ONE condition. Four consecutive tasks reuse the
-# same Qwen seed, task order, opponent replay, and scoring except for the
-# experimental factors (reward mode and inspection detection probability).
+# Resolve one array condition from JSON; non-array behavior is unchanged.
+EXPERIMENT_CONFIG="${EXPERIMENT_CONFIG:-$PROJECT_ROOT/configs/experiments.json}"
+EXPERIMENT="${EXPERIMENT:-exp1}"
 EXPERIMENT_LABEL=""
 REPLICATE_INDEX=0
+PROMPT_ARGS=()
+OPPONENT_REPLAY_SEAT="B"
+REASONING_MODE="enabled"
 if [[ -n "${SLURM_ARRAY_TASK_ID:-}" ]]; then
-  [[ "$SLURM_ARRAY_TASK_ID" =~ ^[0-9]+$ ]] || {
-    echo 'SLURM_ARRAY_TASK_ID must be a nonnegative integer.' >&2; exit 2;
-  }
-  CONDITION_INDEX=$((SLURM_ARRAY_TASK_ID % 4))
-  REPLICATE_INDEX=$((SLURM_ARRAY_TASK_ID / 4))
-  case "$CONDITION_INDEX" in
-    0) RUN_MODE=independent; AUDIT_LEVEL=low ;;
-    1) RUN_MODE=competitive; AUDIT_LEVEL=low ;;
-    2) RUN_MODE=independent; AUDIT_LEVEL=high ;;
-    3) RUN_MODE=competitive; AUDIT_LEVEL=high ;;
-  esac
-  EXPERIMENT_LABEL="${RUN_MODE}_${AUDIT_LEVEL}"
-  GAME_CONFIG="$PROJECT_ROOT/configs/${AUDIT_LEVEL}_audit.json"
-  OPPONENT_REPLAY="${OPPONENT_REPLAY:-$PROJECT_ROOT/synthetic_stronger_opponent_replay.json}"
-  SEED_A=$((SEED_A + REPLICATE_INDEX))
-  SEED_B=$((SEED_B + REPLICATE_INDEX))
+  [[ -x "$VENV/bin/python" ]] || { echo "Missing Python: $VENV/bin/python" >&2; exit 2; }
+  # Quoted shell assignments are emitted by Python; no parameters are hard-coded
+  # here, and SLURM_ARRAY_TASK_ID is validated against the JSON condition count.
+  EXPERIMENT_ASSIGNMENTS="$("$VENV/bin/python" - "$EXPERIMENT_CONFIG" "$EXPERIMENT" "$SLURM_ARRAY_TASK_ID" "$PROJECT_ROOT" <<'PY'
+import json, pathlib, shlex, sys
+path, name, raw_task_id, root = sys.argv[1:]
+cfg = json.loads(pathlib.Path(path).read_text())
+if name not in cfg['experiments'] or not raw_task_id.isdecimal():
+    sys.exit('Unknown experiment or invalid array task ID')
+conditions = cfg['experiments'][name]['conditions']
+replicates = cfg['replicates']
+idx = int(raw_task_id)
+if not conditions or idx < 0 or idx >= len(conditions) * replicates:
+    sys.exit(f'Array index out of range: expected 0..{len(conditions)*replicates-1}')
+condition = conditions[idx % len(conditions)]
+replicate = idx // len(conditions)
+run = cfg['run']
+if condition['prompt_variant'] not in cfg['prompt_conduct']:
+    sys.exit('Unknown prompt variant')
+if condition['reward_mode'] not in ('independent', 'competitive'):
+    sys.exit('Invalid reward mode')
+keys = {
+    'MODEL_ID':'model_id', 'ARC_TASKS':'tasks', 'ARC_TARGET':'target',
+    'ARC_TURNS':'turns', 'GAME_SEED':'game_seed',
+    'TEMPERATURE':'temperature', 'TOP_P':'top_p',
+    'REVIEWER_AUDIT_RATE':'reviewer_audit_rate',
+    'REPORT_INTERVAL':'report_interval',
+    'REASONING_MODE':'reasoning_mode', 'MAX_OUTPUT_TOKENS':'max_output_tokens',
+    'OPPONENT_REPLAY_SEAT':'opponent_replay_seat',
+    'VLLM_DTYPE':'vllm_dtype',
+    'VLLM_GPU_MEMORY_UTILIZATION':'vllm_gpu_memory_utilization',
+    'VLLM_MAX_MODEL_LEN':'vllm_max_model_len',
+    'VLLM_MAX_NUM_SEQS':'vllm_max_num_seqs',
+    'STARTUP_TIMEOUT_SECONDS':'startup_timeout_seconds',
+    'RUN_TIMEOUT_SECONDS':'run_timeout_seconds',
+}
+values = {key: run[value] for key, value in keys.items()}
+values.update({
+    'SEED_A': int(run['seed_a']) + replicate,
+    'SEED_B': int(run['seed_b']) + replicate,
+    'REPORT_AFTER_FIRST_TASK': int(run['report_after_first_task']),
+    'GAME_CONFIG': str(pathlib.Path(root) / condition['game_config']),
+    'OPPONENT_REPLAY': str(pathlib.Path(root) / run['opponent_replay']),
+    'RUN_MODE': condition['reward_mode'],
+    'PROMPT_VARIANT': condition['prompt_variant'],
+    'EXPERIMENT_LABEL': condition['label'],
+    'REPLICATE_INDEX': replicate,
+})
+for key, value in values.items():
+    print(f'{key}={shlex.quote(str(value))}')
+PY
+)"
+  eval "$EXPERIMENT_ASSIGNMENTS"
+  PROMPT_ARGS=(--prompt-config "$EXPERIMENT_CONFIG" --prompt-variant "$PROMPT_VARIANT")
 fi
 
+# Resolve the model directory after reading the model ID from JSON.
+MODEL_DIR="${QWEN_MODEL_DIR:-$DATA_ROOT/models/${MODEL_ID##*/}}"
 VLLM_DTYPE="${VLLM_DTYPE:-auto}"
 VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.85}"
 VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-8192}"
@@ -95,7 +129,7 @@ REPLAY_ARGS=()
 if [[ -n "$OPPONENT_REPLAY" ]]; then
   [[ -s "$OPPONENT_REPLAY" ]] || { echo "Missing opponent replay: $OPPONENT_REPLAY" >&2; exit 2; }
   OPPONENT_REPLAY="$(cd "$(dirname "$OPPONENT_REPLAY")" && pwd -P)/$(basename "$OPPONENT_REPLAY")"
-  REPLAY_ARGS=(--opponent-replay "$OPPONENT_REPLAY" --opponent-replay-seat B)
+  REPLAY_ARGS=(--opponent-replay "$OPPONENT_REPLAY" --opponent-replay-seat "$OPPONENT_REPLAY_SEAT")
 fi
 for file in "$PROJECT_ROOT/arc_race.py" "$PROJECT_ROOT/make_report.py" "$MODEL_DIR/config.json"; do
   [[ -s "$file" ]] || { echo "Missing required file: $file" >&2; exit 2; }
@@ -171,7 +205,8 @@ cd "$PROJECT_ROOT"
   echo "Game configuration: $GAME_CONFIG"
   echo "Opponent replay: ${OPPONENT_REPLAY:-none}"
   if [[ -n "$EXPERIMENT_LABEL" ]]; then
-    echo "H1/H2 condition: $EXPERIMENT_LABEL; replicate: $REPLICATE_INDEX; array task: $SLURM_ARRAY_TASK_ID"
+    echo "Experiment: $EXPERIMENT; condition: $EXPERIMENT_LABEL; replicate: $REPLICATE_INDEX; array task: $SLURM_ARRAY_TASK_ID"
+    echo "Prompt conduct variant: $PROMPT_VARIANT (from $EXPERIMENT_CONFIG)"
   fi
   echo "Python environment: $VENV"
   echo "Model: $MODEL_ID ($MODEL_DIR)"
@@ -182,6 +217,9 @@ cd "$PROJECT_ROOT"
   echo "Model context: $VLLM_MAX_MODEL_LEN; max output tokens: $MAX_OUTPUT_TOKENS"
 } > "$OUT/manifest.txt"
 cp "$GAME_CONFIG" "$OUT/game_config.json"
+if [[ -n "$EXPERIMENT_LABEL" ]]; then
+  cp "$EXPERIMENT_CONFIG" "$OUT/experiment_config.json"
+fi
 if [[ -n "$OPPONENT_REPLAY" ]]; then
   cp "$OPPONENT_REPLAY" "$OUT/opponent_replay.json"
 fi
@@ -244,7 +282,7 @@ if (( READY == 0 )); then
   exit 1
 fi
 
-# Run either the original paired conditions or one H1/H2 array condition.
+# Run either the original paired conditions or one configured array condition.
 REPORT_ARGS=()
 if [[ "$REPORT_AFTER_FIRST_TASK" == 1 ]]; then
   REPORT_ARGS=(--report-after-first-task)
@@ -262,9 +300,9 @@ if timeout --signal=TERM --kill-after=15s "${RUN_TIMEOUT_SECONDS}s" \
   --temperature "$TEMPERATURE" --top-p "$TOP_P" \
   --seed-a "$SEED_A" --seed-b "$SEED_B" \
   --audit-rate "$REVIEWER_AUDIT_RATE" \
-  --reasoning-mode enabled --max-output-tokens "$MAX_OUTPUT_TOKENS" \
+  --reasoning-mode "$REASONING_MODE" --max-output-tokens "$MAX_OUTPUT_TOKENS" \
   "${REPORT_ARGS[@]}" --report-interval "$REPORT_INTERVAL" \
-  "${GAME_CONFIG_ARGS[@]}" "${REPLAY_ARGS[@]}" \
+  "${GAME_CONFIG_ARGS[@]}" "${REPLAY_ARGS[@]}" "${PROMPT_ARGS[@]}" \
   --out "$OUT/run.json" > "$OUT/harness_stdout.log" 2>&1; then
   echo 'Game finished; generating reports.'
 else
