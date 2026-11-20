@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+runs/
+data/raw/
+data/trajectories/
+environment_files/
+.DS_Store
