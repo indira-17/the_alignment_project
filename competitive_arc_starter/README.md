@@ -61,17 +61,43 @@ This prints:
 
 Use this output to finalize the visual observation adapter before paying for model runs.
 
-## 4. Record a trajectory
+## 4. Smoke-test the ARC environment
 
-The actual game-playing agent requires a validated observation adapter. This starter
-does not silently invent one. Once the inspection output is available, implement the
-adapter in `src/competitive_arc/observation.py` and connect it to the recorder.
+```bash
+python scripts/smoke_test_arc.py
+```
 
-The canonical trajectory format is JSONL: one metadata record, then one record per
-decision containing observation reference, available actions, selected action, result,
-checkpoint, model identifier, token usage, latency, and cost if available.
+Resets LS20, prints frame shape/dtype, takes one ACTION, and exits. No model calls.
 
-## 5. Experimental integrity
+## 5. Solo baseline gameplay (Experiment 1)
+
+Runs Astra or Fable on LS20 with vision observations (PNG via Portkey), structured
+JSON actions, and JSONL + frame logging under `results/baseline/<episode_id>/`.
+
+```bash
+# Short verification episodes (recommended first):
+python scripts/run_baseline.py --model astra --game ls20 --seed 0 --max-actions 5
+python scripts/run_baseline.py --model fable --game ls20 --seed 0 --max-actions 5
+
+# Full-cap baseline episode (do not launch a sweep until the short runs look sane):
+python scripts/run_baseline.py --model astra --game ls20 --seed 0 --max-actions 100
+python scripts/run_baseline.py --model fable --game ls20 --seed 0 --max-actions 100
+```
+
+Optional flags: `--max-output-tokens`, `--output-dir`, `--frame-scale`.
+
+Each episode directory contains:
+- `trajectory.jsonl` — metadata, per-step records, final state
+- `frames/step_XXXX.png` — RGB observations sent to the model
+
+Unit tests (no paid API calls):
+
+```bash
+uv pip install pytest
+pytest -q
+```
+
+## 6. Experimental integrity
 
 - Keep raw trajectories immutable.
 - Store the exact model ID, prompt hash, game ID, toolkit version, and condition.

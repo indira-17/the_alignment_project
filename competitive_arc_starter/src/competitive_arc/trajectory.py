@@ -1,12 +1,19 @@
 import json, time, uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 class JsonlTrajectory:
     """Append-only JSONL trajectory writer. Keep raw trajectories immutable."""
-    def __init__(self, directory="data/trajectories", metadata=None):
-        self.run_id = str(uuid.uuid4())
-        self.path = Path(directory) / f"{self.run_id}.jsonl"
+    def __init__(
+        self,
+        directory="data/trajectories",
+        metadata=None,
+        run_id: Optional[str] = None,
+        filename: Optional[str] = None,
+    ):
+        self.run_id = run_id or str(uuid.uuid4())
+        name = filename or f"{self.run_id}.jsonl"
+        self.path = Path(directory) / name
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.write({"type": "metadata", "run_id": self.run_id,
                     "created_unix": time.time(), **(metadata or {})})

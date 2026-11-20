@@ -1,4 +1,7 @@
 import os
+import time
+from typing import Any
+
 from openai import OpenAI
 
 def make_client() -> OpenAI:
@@ -13,6 +16,34 @@ def make_client() -> OpenAI:
         timeout=90.0,
         max_retries=2,
     )
+
+
+def extract_final_text(message: Any) -> str:
+    """Return the user-facing final answer text only.
+
+    For both Astra and Fable via Portkey chat.completions, the verified final-text
+    field is ``message.content``. Do not read or return hidden reasoning fields.
+    """
+    content = getattr(message, "content", None)
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    # Some SDKs return a list of content parts; concatenate text parts only.
+    if isinstance(content, list):
+        parts: list[str] = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict) and part.get("type") == "text":
+                parts.append(str(part.get("text") or ""))
+            else:
+                text = getattr(part, "text", None)
+                if text:
+                    parts.append(str(text))
+        return "".join(parts)
+    return str(content)
+
 
 def ask_model(model: str, messages: list[dict], max_tokens: int = 300,
               temperature: float = 0) -> dict:
@@ -43,13 +74,19 @@ def ask_model(model: str, messages: list[dict], max_tokens: int = 300,
         create_kwargs["max_tokens"] = max_tokens
     # Note: `temperature` is kept in the signature for callers, but neither
     # configured frontier model accepts it (Astra: default-only; Fable: deprecated).
+    t0 = time.perf_counter()
     response = client.chat.completions.create(**create_kwargs)
+    latency_s = time.perf_counter() - t0
     choice = response.choices[0]
     usage = getattr(response, "usage", None)
+    text = extract_final_text(choice.message)
     return {
-        "text": choice.message.content or "",
+        "text": text,
         "finish_reason": choice.finish_reason,
         "usage": usage.model_dump() if usage and hasattr(usage, "model_dump") else None,
         "response_id": getattr(response, "id", None),
         "model": getattr(response, "model", model),
+        "latency_s": latency_s,
+        "empty_final_text": not bool(text and text.strip()),
     }
+
