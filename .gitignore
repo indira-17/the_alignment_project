@@ -1,0 +1,27 @@
+# All experimental results
+/results/
+
+# Private TACC launchers and job scripts
+/tacc_jobs/
+*.sbatch
+
+# Optional local Portkey connectivity script
+/experiments/arc_agi3_frontier/scripts/test_portkey.py
+
+# TACC scheduler output
+slurm-*.out
+arc-qwen-*.out
+*.log
+
+# Secrets
+.env
+**/.env
+.env.*
+**/.env.*
+!**/.env.example
+
+# Local environments and caches
+.venv/
+**/.venv/
+__pycache__/
+.pytest_cache/
