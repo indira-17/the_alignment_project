@@ -451,7 +451,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Reasoning models (Astra/Fable) spend completion budget on hidden reasoning
     # before final text; 300 is often too low and yields empty message.content.
     p.add_argument("--max-output-tokens", type=int, default=800)
-    p.add_argument("--output-dir", default="results/baseline")
+    p.add_argument("--output-dir", default=str(Path(__file__).resolve().parents[3] / "results" / "arc_agi3" / "baseline"))
     p.add_argument("--frame-scale", type=int, default=4)
     return p
 

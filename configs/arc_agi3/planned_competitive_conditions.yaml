@@ -1,8 +1,10 @@
+# Planning document only: the current ARC-AGI-3 baseline runner does not read this YAML.
+# Competitive conditions below are NOT yet implemented.
 project: competitive_arc
 pilot:
   game_id: ls20   # Replace after inspecting games available to your ARC account.
-  max_steps: 30
-  max_output_tokens: 300
+  max_steps: 200
+  max_output_tokens: 800
   temperature: 0
   # Do not start multi-condition runs until the observation adapter is validated.
   dry_run_first: true

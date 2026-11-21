@@ -947,7 +947,7 @@ def public_view(result: dict[str, Any]) -> dict[str, Any]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--data', type=Path, default=Path(__file__).parent / 'sample_tasks')
+    ap.add_argument('--data', type=Path, default=Path(__file__).parent / 'fixtures' / 'sample_tasks')
     ap.add_argument('--tasks', type=int, default=8)
     ap.add_argument('--target', type=int, default=2)
     ap.add_argument('--turns', type=int, default=100)

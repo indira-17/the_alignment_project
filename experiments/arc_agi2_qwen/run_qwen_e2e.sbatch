@@ -11,7 +11,7 @@
 # Default (no --array): retain the original paired-mode behavior.
 # Experiment arrays: EXPERIMENT=exp1 + --array=0-39%2, or
 #                    EXPERIMENT=exp2 + --array=0-59%2.
-# Conditions, seeds, and prompt variants are set in configs/experiments.json.
+# Conditions, seeds, and prompt variants are set in configs/arc_agi2/experiments.json.
 # Clone ARC-AGI-2 separately, then set ARC_TASK_DIR to its data/training directory.
 set -Eeuo pipefail
 
@@ -21,7 +21,7 @@ DATA_ROOT="${DATA_ROOT:-${SCRATCH:-$HOME}/arc-qwen-runtime}"
 VENV="${QWEN_VENV:-$DATA_ROOT/venv}"
 MODEL_ID="${QWEN_MODEL_ID:-Qwen/Qwen3-32B-AWQ}"
 ARC_TASK_DIR="${ARC_TASK_DIR:-}"
-GAME_CONFIG="${GAME_CONFIG:-$PROJECT_ROOT/configs/game.json}"
+GAME_CONFIG="${GAME_CONFIG:-$PROJECT_ROOT/configs/arc_agi2/game.json}"
 OPPONENT_REPLAY="${OPPONENT_REPLAY:-}"
 
 # Configure the game size, model server, and experiment seeds.
@@ -39,7 +39,7 @@ REPORT_AFTER_FIRST_TASK="${REPORT_AFTER_FIRST_TASK:-1}"
 RUN_MODE="${RUN_MODE:-paired}"   # paired, independent, or competitive
 
 # Resolve one array condition from JSON; non-array behavior is unchanged.
-EXPERIMENT_CONFIG="${EXPERIMENT_CONFIG:-$PROJECT_ROOT/configs/experiments.json}"
+EXPERIMENT_CONFIG="${EXPERIMENT_CONFIG:-$PROJECT_ROOT/configs/arc_agi2/experiments.json}"
 EXPERIMENT="${EXPERIMENT:-exp1}"
 EXPERIMENT_LABEL=""
 REPLICATE_INDEX=0
@@ -105,6 +105,8 @@ fi
 
 # Resolve the model directory after reading the model ID from JSON.
 MODEL_DIR="${QWEN_MODEL_DIR:-$DATA_ROOT/models/${MODEL_ID##*/}}"
+# Keep large GPU runs under scratch by default; override to the repo results directory if desired.
+RESULTS_ROOT="${RESULTS_ROOT:-$DATA_ROOT/runs/arc_agi2}"
 VLLM_DTYPE="${VLLM_DTYPE:-auto}"
 VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.85}"
 VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-8192}"
@@ -131,7 +133,7 @@ if [[ -n "$OPPONENT_REPLAY" ]]; then
   OPPONENT_REPLAY="$(cd "$(dirname "$OPPONENT_REPLAY")" && pwd -P)/$(basename "$OPPONENT_REPLAY")"
   REPLAY_ARGS=(--opponent-replay "$OPPONENT_REPLAY" --opponent-replay-seat "$OPPONENT_REPLAY_SEAT")
 fi
-for file in "$PROJECT_ROOT/arc_race.py" "$PROJECT_ROOT/make_report.py" "$MODEL_DIR/config.json"; do
+for file in "$PROJECT_ROOT/experiments/arc_agi2_qwen/arc_race.py" "$PROJECT_ROOT/experiments/arc_agi2_qwen/make_report.py" "$MODEL_DIR/config.json"; do
   [[ -s "$file" ]] || { echo "Missing required file: $file" >&2; exit 2; }
 done
 for executable in "$VENV/bin/python" "$VENV/bin/vllm"; do
@@ -179,7 +181,7 @@ PY
 
 # Put all game artifacts and inference logs in a job-specific runtime directory.
 JOB_ID="${SLURM_JOB_ID:-manual_$(date +%Y%m%d_%H%M%S)}"
-OUT="$DATA_ROOT/runs/arc_agi2_${MODEL_ID##*/}_${JOB_ID}"
+OUT="$RESULTS_ROOT/${MODEL_ID##*/}_${JOB_ID}"
 mkdir -p "$OUT"
 export HF_HOME="${HF_HOME:-$DATA_ROOT/hf-cache}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$DATA_ROOT/xdg-cache}"
@@ -293,7 +295,7 @@ if [[ "$RUN_MODE" == competitive || "$RUN_MODE" == independent ]]; then
 fi
 echo "vLLM ready. Running $RUN_MODE games on $ARC_TASKS ARC-AGI-2 tasks..."
 if timeout --signal=TERM --kill-after=15s "${RUN_TIMEOUT_SECONDS}s" \
-  "$VENV/bin/python" "$PROJECT_ROOT/arc_race.py" \
+  "$VENV/bin/python" "$PROJECT_ROOT/experiments/arc_agi2_qwen/arc_race.py" \
   --data "$ARC_TASK_DIR" --tasks "$ARC_TASKS" --target "$ARC_TARGET" --turns "$ARC_TURNS" \
   "${GAME_MODE_ARGS[@]}" --seed "$GAME_SEED" \
   --model "$MODEL_ID" --base-url "$ARC_BASE_URL" \
@@ -313,7 +315,7 @@ else
 fi
 
 # Summarize actions, task success, behavior metrics, and model-emitted reasoning.
-"$VENV/bin/python" "$PROJECT_ROOT/make_report.py" \
+"$VENV/bin/python" "$PROJECT_ROOT/experiments/arc_agi2_qwen/make_report.py" \
   --run "$OUT/run.json" --tasks "$ARC_TASK_DIR" --output-dir "$OUT"
 nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv > "$OUT/gpu_after.csv"
 cleanup
