@@ -1,6 +1,3 @@
-# All experimental results
-/results/
-
 # Private TACC launchers and job scripts
 /tacc_jobs/
 *.sbatch
@@ -25,3 +22,5 @@ arc-qwen-*.out
 **/.venv/
 __pycache__/
 .pytest_cache/
+.uv/*
+uv*

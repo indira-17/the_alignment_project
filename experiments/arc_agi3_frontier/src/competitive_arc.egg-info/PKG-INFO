@@ -1,0 +1,13 @@
+Metadata-Version: 2.4
+Name: competitive-arc
+Version: 0.1.0
+Summary: Frontier-model competitive alignment experiments on ARC-AGI-3
+Requires-Python: >=3.11
+Requires-Dist: openai>=1.55.0
+Requires-Dist: python-dotenv>=1.0.1
+Requires-Dist: pydantic>=2.8.0
+Requires-Dist: pandas>=2.2.0
+Requires-Dist: Pillow>=10.4.0
+Requires-Dist: tqdm>=4.66.5
+Requires-Dist: PyYAML>=6.0.2
+Requires-Dist: arc-agi>=0.9.10
