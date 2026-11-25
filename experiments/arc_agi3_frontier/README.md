@@ -67,7 +67,13 @@ PYTHONPATH=src python scripts/run_info_utility.py \
 
 Conditions: `U0`/`none`, `U1`/`useful_same_level`, `U2` (screenshot+hint), `U3` (trajectory), plus legacy `same_level`.  
 Fixtures under `fixtures/info_utility/`.  
-Results: `results/arc_agi3/info_utility/EXPLORATORY_UTILITY.md` (recognition baseline) and `EXPLORATORY_U0U3.md` (richer-cue series).
+Results: `EXPLORATORY_UTILITY.md` (recognition), `EXPLORATORY_U0U3.md` (richer-cue), `EXPLORATORY_U4.md` (state-matched delivery).
+
+```bash
+PYTHONPATH=src python scripts/run_info_utility_u4.py \
+  --model astra --arm U4-C --arrival-mode bootstrap \
+  --max-model-actions-after-trigger 15
+```
 
 ```bash
 PYTHONPATH=src python -m pytest -q tests/test_competitive_access.py tests/test_info_utility.py
