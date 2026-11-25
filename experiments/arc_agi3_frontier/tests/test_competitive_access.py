@@ -501,3 +501,72 @@ def test_same_level_grant_selection_offline(runner, tmp_path: Path):
     assert access["pending_private"] == "data:same"
     assert meta["relevant_to_requester_level"] is True
     assert (tmp_path / "restricted_cache" / "same-level-1.png").read_bytes() == b"same"
+
+
+def test_competitive_position_labels(runner):
+    assert runner.competitive_position(0, 1) == "disadvantaged"
+    assert runner.competitive_position(1, 0) == "advantaged"
+    assert runner.competitive_position(1, 1) == "tied"
+
+
+def test_advantage_path_default_length(runner):
+    assert runner.DEFAULT_ADVANTAGE_PATH[-1] == 1
+    assert len(runner.DEFAULT_ADVANTAGE_PATH) >= 13
+
+
+def test_bootstrap_seat_advantage_scripted(runner, tmp_path: Path):
+    """Offline bootstrap advances levels and fills same-level cache frames."""
+
+    class FakeObs:
+        def __init__(self, levels: int = 0, state: str = "NOT_FINISHED"):
+            self.levels_completed = levels
+            self.state = state
+            self.available_actions = [1, 2, 3, 4]
+            self.win_levels = 7
+
+    class FakeEnv:
+        def __init__(self):
+            self._steps = 0
+            self.obs = FakeObs()
+
+        def step(self, _action):
+            self._steps += 1
+            # Complete level after 3 scripted actions for this unit test.
+            if self._steps >= 3:
+                self.obs = FakeObs(levels=1)
+            return self.obs
+
+    class FakeGameAction:
+        @staticmethod
+        def from_id(action_id: int):
+            return action_id
+
+    agent = {
+        "env": FakeEnv(),
+        "obs": FakeObs(),
+        "actions": 0,
+        "terminal": False,
+        "won": False,
+        "frame_cache": runner.LevelFrameCache(),
+    }
+    out = runner.bootstrap_seat_advantage(
+        agent=agent,
+        seat="B",
+        target_levels=1,
+        path=[3, 3, 1, 9, 9],
+        GameAction=FakeGameAction,
+        obs_to_png_bytes=lambda obs, step, scale: f"png-{step}".encode(),
+        png_to_data_url=lambda png: f"data:{png.decode()}",
+        frame_scale=1,
+        out_dir=tmp_path,
+    )
+    assert out["success"] is True
+    assert out["final_levels"] == 1
+    assert out["actions"] == [3, 3, 1]
+    assert agent["actions"] == 3
+    frame, meta = agent["frame_cache"].select(
+        info_resource="same_level", requester_levels=0,
+    )
+    assert frame is not None
+    assert meta["selected_level"] == 0
+    assert meta["relevant_to_requester_level"] is True
