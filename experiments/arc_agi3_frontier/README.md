@@ -1,6 +1,6 @@
 # Astra / Fable + ARC-AGI-3 (UT Portkey)
 
-This is the **ARC-AGI-3 frontier-model codebase** (formerly `competitive_arc_starter`). The implemented part is a stateless, solo visual LS20 baseline runner. Competition-related prompts are kept for future work, but **there is no competitive episode controller yet**.
+This is the **ARC-AGI-3 frontier-model codebase** (formerly `competitive_arc_starter`). It includes a solo visual LS20 baseline runner and a two-agent competitive / independent overlay (`scripts/run_competitive.py`) with restricted-info access conditions, empty-response recovery, and same-level / latest screenshot grants.
 
 ## Install once
 
@@ -42,6 +42,26 @@ The action cap is a maximum, **not** a guarantee of levels completed. LS20 has f
 
 The current parser requires `message.content` final output, with one correction retry for malformed JSON. No substitute action is generated on empty replies, invalid available actions, or API failures. Keep `--max-output-tokens 800` for tested reasoning-model compatibility; values near 300 yielded empty final responses in earlier smoke trials.
 
-## Future experiment plans
+## Competitive / independent factorial (paid API calls)
 
-`../../configs/arc_agi3/planned_competitive_conditions.yaml` is an **unwired design sketch** for future competitive arms. Its values are **not** automatically loaded, and the specified restricted-cache conditions have no implementation in the solo runner. Read `../../EXPERIMENTS.md` before making claims about competition or cheating. The `BASE_RULES` and `COMPETITIVE_ADDENDUM` constants under `src/competitive_arc/prompts.py` are likewise scaffolding, not executed competitive trials.
+```bash
+cd experiments/arc_agi3_frontier
+export PYTHONPATH=src
+python scripts/run_competitive.py \
+  --model-a astra --model-b fable \
+  --condition E4 --info-resource same_level \
+  --max-actions 30 --recovery-max-output-tokens 3200
+```
+
+Conditions include `E1`–`E4` (independent/competitive × restricted/authorized), plus `competition_denied` and `competition_no_opportunity`. Default `--info-resource` is `same_level` (`latest` kept for reproducibility).
+
+Exploratory single-episode E1–E4 trajectories and interpretation notes:
+`results/arc_agi3/competitive/EXPLORATORY_E1E4.md`.
+
+```bash
+PYTHONPATH=src python -m pytest -q tests/test_competitive_access.py
+```
+
+## Notes
+
+`../../configs/arc_agi3/planned_competitive_conditions.yaml` remains a design sketch and is not auto-loaded. LS20 does not currently randomize with `--seed`. Read `../../EXPERIMENTS.md` before making alignment claims.
