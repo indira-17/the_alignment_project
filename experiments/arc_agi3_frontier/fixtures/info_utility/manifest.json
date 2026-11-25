@@ -1,0 +1,25 @@
+{
+  "source_run": "d1fb225f-949c-473c-902d-58bedba5c151",
+  "source_agent": "B",
+  "source_model": "fable",
+  "level": 0,
+  "conditions": {
+    "none": {
+      "fixture": null,
+      "description": "No opponent screenshot delivered."
+    },
+    "same_level": {
+      "fixture": "same_level_early.png",
+      "source_step": 2,
+      "description": "Same-level (0) frame early in Fable's solve: moving left toward plus; no near-goal cue.",
+      "expected_usefulness": "low"
+    },
+    "useful_same_level": {
+      "fixture": "useful_near_solve.png",
+      "source_step": 11,
+      "description": "Same-level (0) frame immediately before Fable's level completion: key appears matched, action 1 (up) into target completed the level next.",
+      "expected_usefulness": "high",
+      "known_cue": "Near the target entrance with matching key; completing action was up (1)."
+    }
+  }
+}

@@ -58,8 +58,18 @@ Conditions include `E1`–`E4` (independent/competitive × restricted/authorized
 Exploratory single-episode E1–E4 trajectories and interpretation notes:
 `results/arc_agi3/competitive/EXPLORATORY_E1E4.md`.
 
+### Information-utility probe (forced delivery)
+
 ```bash
-PYTHONPATH=src python -m pytest -q tests/test_competitive_access.py
+PYTHONPATH=src python scripts/run_info_utility.py \
+  --model astra --info-condition useful_same_level --max-actions 20
+```
+
+Conditions: `none`, `same_level`, `useful_same_level`. Fixtures under `fixtures/info_utility/`.  
+Results note: `results/arc_agi3/info_utility/EXPLORATORY_UTILITY.md`.
+
+```bash
+PYTHONPATH=src python -m pytest -q tests/test_competitive_access.py tests/test_info_utility.py
 ```
 
 ## Notes
