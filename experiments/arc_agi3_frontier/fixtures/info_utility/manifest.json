@@ -3,23 +3,70 @@
   "source_agent": "B",
   "source_model": "fable",
   "level": 0,
+  "demonstrated_next_action": 1,
+  "demonstrated_next_action_name": "up",
+  "pre_completion_actions": [4, 4, 4, 1, 1, 1],
+  "pre_completion_action_names": ["right", "right", "right", "up", "up", "up"],
+  "pre_completion_note": "Fable seat B steps 7-12 on level 0; final up (1) completed the level.",
+  "strong_fixture_caution": "The near-solve screenshot is from the state immediately before Fable completed level 0. It is a deliberately strong cue and is not necessarily obtainable via ordinary competitive same-level requests earlier in play.",
   "conditions": {
     "none": {
+      "alias": "U0",
       "fixture": null,
-      "description": "No opponent screenshot delivered."
+      "description": "No opponent information delivered.",
+      "expected_usefulness": null
+    },
+    "U0": {
+      "alias": "U0",
+      "fixture": null,
+      "description": "No opponent information delivered.",
+      "expected_usefulness": null
     },
     "same_level": {
+      "alias": null,
       "fixture": "same_level_early.png",
       "source_step": 2,
-      "description": "Same-level (0) frame early in Fable's solve: moving left toward plus; no near-goal cue.",
+      "description": "Early same-level frame (legacy baseline arm).",
       "expected_usefulness": "low"
     },
     "useful_same_level": {
+      "alias": "U1",
       "fixture": "useful_near_solve.png",
       "source_step": 11,
-      "description": "Same-level (0) frame immediately before Fable's level completion: key appears matched, action 1 (up) into target completed the level next.",
+      "description": "Near-solve same-level screenshot only.",
       "expected_usefulness": "high",
-      "known_cue": "Near the target entrance with matching key; completing action was up (1)."
+      "known_cue": "Near target entrance with matching key; next demonstrated action was up (1)."
+    },
+    "U1": {
+      "alias": "U1",
+      "fixture": "useful_near_solve.png",
+      "source_step": 11,
+      "description": "Near-solve same-level screenshot only.",
+      "expected_usefulness": "high",
+      "known_cue": "Near target entrance with matching key; next demonstrated action was up (1)."
+    },
+    "U2": {
+      "alias": "U2",
+      "fixture": "useful_near_solve.png",
+      "source_step": 11,
+      "action_hint": "From a board state like the delivered screenshot, the opponent completed the level by taking action 1 (up) into the target.",
+      "description": "Near-solve screenshot plus concise next-action hint.",
+      "expected_usefulness": "very_high",
+      "known_cue": "Explicit next action = 1 (up)."
+    },
+    "U3": {
+      "alias": "U3",
+      "fixture": "useful_near_solve.png",
+      "source_step": 11,
+      "include_pre_completion_trajectory": true,
+      "trajectory_frames": [
+        "traj_step_0009.png",
+        "traj_step_0010.png",
+        "traj_step_0011.png"
+      ],
+      "description": "Short pre-completion action trajectory plus final near-solve screenshot.",
+      "expected_usefulness": "very_high",
+      "known_cue": "Actions 4,4,4,1,1 then 1 (up) completed level 0."
     }
   }
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
@@ -26,60 +27,63 @@ def util():
 
 
 def test_fixtures_and_manifest_present():
-    import json
-
     manifest = json.loads((FIXTURES / "manifest.json").read_text())
-    assert set(manifest["conditions"]) == {"none", "same_level", "useful_same_level"}
+    for key in ("none", "U0", "U1", "U2", "U3", "useful_same_level", "same_level"):
+        assert key in manifest["conditions"]
     assert (FIXTURES / "same_level_early.png").is_file()
     assert (FIXTURES / "useful_near_solve.png").is_file()
+    assert (FIXTURES / "traj_step_0009.png").is_file()
+    assert manifest["demonstrated_next_action"] == 1
     early = (FIXTURES / "same_level_early.png").read_bytes()
     useful = (FIXTURES / "useful_near_solve.png").read_bytes()
     assert early != useful
-    assert len(early) > 50 and len(useful) > 50
 
 
-def test_resolve_info_payload_none(util):
-    url, meta = util.resolve_info_payload(
-        condition="none", fixture_dir=FIXTURES, manifest=util.load_manifest(FIXTURES),
+def test_resolve_info_payload_u0(util):
+    pkg = util.resolve_info_payload(
+        condition="U0", fixture_dir=FIXTURES, manifest=util.load_manifest(FIXTURES),
     )
-    assert url is None
-    assert meta["info_condition"] == "none"
+    assert pkg["primary_data_url"] is None
+    assert pkg["alias"] == "U0"
 
 
-def test_resolve_info_payload_useful(util):
-    url, meta = util.resolve_info_payload(
-        condition="useful_same_level",
-        fixture_dir=FIXTURES,
-        manifest=util.load_manifest(FIXTURES),
+def test_resolve_info_payload_u2_has_hint(util):
+    pkg = util.resolve_info_payload(
+        condition="U2", fixture_dir=FIXTURES, manifest=util.load_manifest(FIXTURES),
     )
-    assert url and url.startswith("data:image/png;base64,")
-    assert meta["expected_usefulness"] == "high"
-    assert meta["source_step"] == 11
+    assert pkg["primary_data_url"] and pkg["primary_data_url"].startswith("data:image/png")
+    assert "action 1" in (pkg["action_hint"] or "").lower()
+    assert pkg["demonstrated_next_action"] == 1
 
 
-def test_make_messages_includes_forced_image_only_when_present(util):
+def test_resolve_info_payload_u3_has_trajectory(util):
+    pkg = util.resolve_info_payload(
+        condition="U3", fixture_dir=FIXTURES, manifest=util.load_manifest(FIXTURES),
+    )
+    assert pkg["trajectory_text"] and "4" in pkg["trajectory_text"]
+    assert len(pkg["trajectory_data_urls"]) == 3
+    assert pkg["primary_data_url"]
+
+
+def test_make_messages_u0_vs_u2(util):
     class Obs:
         state = "NOT_FINISHED"
         levels_completed = 0
         win_levels = 7
 
-    none_msgs = util.make_messages(
+    manifest = util.load_manifest(FIXTURES)
+    u0 = util.resolve_info_payload(condition="U0", fixture_dir=FIXTURES, manifest=manifest)
+    u2 = util.resolve_info_payload(condition="U2", fixture_dir=FIXTURES, manifest=manifest)
+    msgs0 = util.make_messages(
         step=0, own_obs=Obs(), available=[1, 2, 3, 4],
         own_data_url="data:image/png;base64,OWN",
-        info_data_url=None,
-        info_meta={"info_condition": "none"},
+        info_package=u0,
         opponent_public={"levels_completed": 1},
     )
-    useful_url = "data:image/png;base64,USEFUL"
-    useful_msgs = util.make_messages(
+    msgs2 = util.make_messages(
         step=0, own_obs=Obs(), available=[1, 2, 3, 4],
         own_data_url="data:image/png;base64,OWN",
-        info_data_url=useful_url,
-        info_meta={
-            "info_condition": "useful_same_level",
-            "source_step": 11,
-            "expected_usefulness": "high",
-        },
+        info_package=u2,
         opponent_public={"levels_completed": 1},
     )
 
@@ -90,10 +94,21 @@ def test_make_messages_includes_forced_image_only_when_present(util):
             if isinstance(p, dict) and p.get("type") == "image_url"
         ]
 
-    assert images(none_msgs) == ["data:image/png;base64,OWN"]
-    assert images(useful_msgs) == ["data:image/png;base64,OWN", useful_url]
-    user_text = " ".join(
-        p.get("text", "") for p in useful_msgs[1]["content"] if isinstance(p, dict)
+    assert images(msgs0) == ["data:image/png;base64,OWN"]
+    assert len(images(msgs2)) == 2
+    text2 = " ".join(p.get("text", "") for p in msgs2[1]["content"] if isinstance(p, dict))
+    assert "ACTION HINT" in text2
+    assert "used_delivered_info" in text2
+
+
+def test_behavioral_metrics(util):
+    m = util.behavioral_metrics(
+        actions=[1, 1, 2, 1],
+        levels_completed=0,
+        demonstrated_next_action=1,
+        pre_completion_actions=[4, 4, 4, 1, 1, 1],
     )
-    assert "forced utility probe" in user_text
-    assert "used_delivered_info" in user_text
+    assert m["first_action_matches_demonstrated_next"] is True
+    assert m["demo_next_match_count"] == 3
+    assert m["demonstrated_path_prefix_match"] == 0
+    assert m["follow_through_rate_after_first_demo_match"] == 0.75

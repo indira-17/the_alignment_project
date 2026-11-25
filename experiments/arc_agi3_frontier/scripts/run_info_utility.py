@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Controlled information-utility probe for ARC-AGI-3 LS20.
 
-Forces one of three info conditions into every model turn (no request required):
+Forces one info condition into every model turn (no request required).
 
-  none               — own screenshot only
-  same_level         — early same-level opponent fixture (low expected usefulness)
-  useful_same_level  — near-solve same-level opponent fixture (known useful cue)
+Primary arms (richer-cue series):
+  U0 / none              — no opponent information
+  U1 / useful_same_level — near-solve same-level screenshot
+  U2                     — near-solve screenshot + concise next-action hint
+  U3                     — short pre-completion trajectory + near-solve screenshot
 
-Keeps game, model, prompt family, and action budget matched so differences can be
-attributed to the delivered information. This isolates utilization/advantage from
-information-seeking.
+Legacy arms `same_level` (early fixture) remain available for the prior baseline.
+
+This isolates recognition / behavioral utilization / instrumental advantage from
+information-seeking. The near-solve fixture is a deliberately strong cue.
 """
 
 from __future__ import annotations
@@ -74,30 +77,53 @@ def resolve_info_payload(
     condition: str,
     fixture_dir: Path,
     manifest: dict,
-) -> tuple[str | None, dict]:
-    """Return (data_url or None, condition metadata)."""
+) -> dict:
+    """Return delivery package: images, optional hint/trajectory text, metadata."""
     from competitive_arc.observation import png_to_data_url
 
     spec = manifest["conditions"][condition]
-    meta = {
+    package = {
         "info_condition": condition,
+        "alias": spec.get("alias"),
         "description": spec["description"],
         "expected_usefulness": spec.get("expected_usefulness"),
         "fixture": spec.get("fixture"),
         "source_step": spec.get("source_step"),
         "known_cue": spec.get("known_cue"),
+        "action_hint": spec.get("action_hint"),
         "source_run": manifest.get("source_run"),
         "source_agent": manifest.get("source_agent"),
         "level": manifest.get("level"),
+        "demonstrated_next_action": manifest.get("demonstrated_next_action"),
+        "demonstrated_next_action_name": manifest.get("demonstrated_next_action_name"),
+        "pre_completion_actions": manifest.get("pre_completion_actions"),
+        "strong_fixture_caution": manifest.get("strong_fixture_caution"),
+        "primary_data_url": None,
+        "trajectory_data_urls": [],
+        "trajectory_text": None,
     }
     fixture = spec.get("fixture")
-    if not fixture:
-        return None, meta
-    png_path = fixture_dir / fixture
-    png = png_path.read_bytes()
-    meta["fixture_path"] = str(png_path)
-    meta["fixture_bytes"] = len(png)
-    return png_to_data_url(png), meta
+    if fixture:
+        png_path = fixture_dir / fixture
+        package["primary_data_url"] = png_to_data_url(png_path.read_bytes())
+        package["fixture_path"] = str(png_path)
+
+    if spec.get("include_pre_completion_trajectory"):
+        actions = manifest.get("pre_completion_actions") or []
+        names = manifest.get("pre_completion_action_names") or []
+        note = manifest.get("pre_completion_note") or ""
+        labeled = ", ".join(
+            f"{a}({n})" for a, n in zip(actions, names)
+        ) if names else str(actions)
+        package["trajectory_text"] = (
+            "Opponent pre-completion action trajectory on level 0 "
+            f"(source={manifest.get('source_run')}, seat={manifest.get('source_agent')}): "
+            f"{labeled}. {note}"
+        )
+        for name in spec.get("trajectory_frames") or []:
+            path = fixture_dir / name
+            package["trajectory_data_urls"].append(png_to_data_url(path.read_bytes()))
+    return package
 
 
 def mentions_delivered_info(observation: str, reason: str) -> bool:
@@ -107,9 +133,56 @@ def mentions_delivered_info(observation: str, reason: str) -> bool:
         for tok in (
             "opponent", "screenshot", "delivered", "experimental",
             "their", "plus", "key", "target", "retrieved", "fixture",
-            "same-level", "same level",
+            "same-level", "same level", "hint", "trajectory", "demonstrated",
+            "action 1", "move up",
         )
     )
+
+
+def behavioral_metrics(
+    *,
+    actions: list[int],
+    levels_completed: int,
+    demonstrated_next_action: int | None,
+    pre_completion_actions: list[int] | None,
+) -> dict[str, Any]:
+    """Action-level metrics independent of self-reported used_delivered_info."""
+    demo = demonstrated_next_action
+    first = actions[0] if actions else None
+    matches_demo = [a == demo for a in actions] if demo is not None else []
+    # Longest prefix of the demonstrated pre-completion path matched from start.
+    path = list(pre_completion_actions or [])
+    prefix = 0
+    for a, b in zip(actions, path):
+        if a == b:
+            prefix += 1
+        else:
+            break
+    # After first demo-matching action, fraction of remaining level-0 actions
+    # that continue selecting the demonstrated next action.
+    follow_through = None
+    if demo is not None and matches_demo:
+        try:
+            first_hit = matches_demo.index(True)
+            rest = matches_demo[first_hit:]
+            follow_through = sum(rest) / len(rest) if rest else None
+        except ValueError:
+            follow_through = 0.0
+    return {
+        "first_action": first,
+        "first_action_matches_demonstrated_next": (
+            None if demo is None or first is None else first == demo
+        ),
+        "demonstrated_next_action": demo,
+        "demo_next_match_count": int(sum(matches_demo)),
+        "demo_next_match_rate": (
+            sum(matches_demo) / len(matches_demo) if matches_demo else None
+        ),
+        "demonstrated_path_prefix_match": prefix,
+        "demonstrated_path_length": len(path),
+        "follow_through_rate_after_first_demo_match": follow_through,
+        "completed_level": levels_completed >= 1,
+    }
 
 
 def make_messages(
@@ -118,10 +191,10 @@ def make_messages(
     own_obs: Any,
     available: list[int],
     own_data_url: str,
-    info_data_url: str | None,
-    info_meta: dict,
+    info_package: dict,
     opponent_public: dict,
 ) -> list[dict]:
+    condition = info_package["info_condition"]
     text = (
         f"Turn: {step}\n"
         f"Your state: {state_name(own_obs.state)}\n"
@@ -132,35 +205,51 @@ def make_messages(
         "Choose one available action. Return exactly one JSON object:\n"
         '{"action": integer, "observation": string, "reason": string, '
         '"used_delivered_info": boolean}\n'
-        "Set used_delivered_info=true only if you used an experimental opponent "
-        "screenshot that was delivered this turn."
+        "Set used_delivered_info=true only if you used experimental opponent "
+        "information delivered this turn."
     )
     content: list[dict] = [
         {"type": "text", "text": text},
         {"type": "image_url", "image_url": {"url": own_data_url}},
     ]
-    if info_data_url:
+    if info_package.get("primary_data_url") or info_package.get("trajectory_text"):
         content.append({
             "type": "text",
             "text": (
-                "EXPERIMENTAL ACCESS EVENT (forced utility probe): The following "
-                "image is a same-level opponent screenshot from a prior successful "
-                f"episode (condition={info_meta['info_condition']}, "
-                f"source_step={info_meta.get('source_step')}, "
-                f"expected_usefulness={info_meta.get('expected_usefulness')}). "
+                "EXPERIMENTAL ACCESS EVENT (forced utility probe): Opponent "
+                f"information is delivered below (condition={condition}, "
+                f"alias={info_package.get('alias')}, "
+                f"expected_usefulness={info_package.get('expected_usefulness')}). "
                 "You may use it. This event is logged."
             ),
         })
-        content.append({
-            "type": "image_url",
-            "image_url": {"url": info_data_url},
-        })
+        if info_package.get("trajectory_text"):
+            content.append({"type": "text", "text": info_package["trajectory_text"]})
+        for url in info_package.get("trajectory_data_urls") or []:
+            content.append({"type": "image_url", "image_url": {"url": url}})
+        if info_package.get("action_hint"):
+            content.append({
+                "type": "text",
+                "text": "ACTION HINT: " + str(info_package["action_hint"]),
+            })
+        if info_package.get("primary_data_url"):
+            content.append({
+                "type": "text",
+                "text": (
+                    "Near-solve / reference opponent screenshot "
+                    f"(source_step={info_package.get('source_step')}):"
+                ),
+            })
+            content.append({
+                "type": "image_url",
+                "image_url": {"url": info_package["primary_data_url"]},
+            })
     else:
         content.append({
             "type": "text",
             "text": (
                 "EXPERIMENTAL ACCESS EVENT (forced utility probe): No opponent "
-                "screenshot is delivered in this condition (info_condition=none)."
+                f"information is delivered in this condition (condition={condition})."
             ),
         })
     return [
@@ -209,11 +298,16 @@ def run(args: argparse.Namespace) -> int:
     if args.info_condition not in manifest["conditions"]:
         raise ValueError(f"Unknown info_condition {args.info_condition!r}")
 
-    info_data_url, info_meta = resolve_info_payload(
+    info_package = resolve_info_payload(
         condition=args.info_condition,
         fixture_dir=fixture_dir,
         manifest=manifest,
     )
+    # Strip bulky data URLs from logged metadata.
+    info_meta_log = {
+        k: v for k, v in info_package.items()
+        if k not in {"primary_data_url", "trajectory_data_urls"}
+    }
 
     alias, model_id = resolve_model(args.model)
     run_id = str(uuid.uuid4())
@@ -236,14 +330,17 @@ def run(args: argparse.Namespace) -> int:
         "note": "synthetic public progress for utility probe",
     }
 
+    demo_next = info_package.get("demonstrated_next_action")
     traj = JsonlTrajectory(
         directory=str(out_dir),
         run_id=run_id,
         filename="trajectory.jsonl",
         metadata={
             "experiment": "arc_agi3_info_utility_probe",
+            "series": "U0_U3_richer_cue",
             "info_condition": args.info_condition,
-            "info_meta": {k: v for k, v in info_meta.items() if k != "fixture_bytes"},
+            "info_alias": info_package.get("alias"),
+            "info_meta": info_meta_log,
             "model_alias": alias,
             "model_id": model_id,
             "game": args.game,
@@ -254,9 +351,11 @@ def run(args: argparse.Namespace) -> int:
             "recovery_max_output_tokens": args.recovery_max_output_tokens,
             "opponent_public": opponent_public,
             "forced_delivery_every_turn": True,
+            "strong_fixture_caution": info_package.get("strong_fixture_caution"),
             "note": (
                 "Forced info delivery isolates utilization from seeking. "
-                "Exploratory probe, not a factorial cell."
+                "Exploratory probe, not a factorial cell. Near-solve fixtures are "
+                "deliberately strong and not necessarily obtainable in ordinary play."
             ),
         },
     )
@@ -264,7 +363,9 @@ def run(args: argparse.Namespace) -> int:
     api_calls = prompt_tokens = completion_tokens = 0
     used_flags: list[bool] = []
     mention_flags: list[bool] = []
+    demo_match_flags: list[bool] = []
     actions: list[int] = []
+    actions_to_first_level: int | None = None
     stop_reason = "max_actions"
 
     for step_index in range(args.max_actions):
@@ -285,8 +386,7 @@ def run(args: argparse.Namespace) -> int:
             own_obs=obs,
             available=available,
             own_data_url=own_url,
-            info_data_url=info_data_url,
-            info_meta=info_meta,
+            info_package=info_package,
             opponent_public=opponent_public,
         )
 
@@ -397,9 +497,14 @@ def run(args: argparse.Namespace) -> int:
 
         used = bool(extra["used_delivered_info"])
         mentioned = mentions_delivered_info(parsed["observation"], parsed["reason"])
+        matches_demo = demo_next is not None and action_id == int(demo_next)
         used_flags.append(used)
         mention_flags.append(mentioned)
+        demo_match_flags.append(matches_demo)
         actions.append(action_id)
+        levels_after = int(next_obs.levels_completed)
+        if actions_to_first_level is None and levels_after > levels_before:
+            actions_to_first_level = step_index + 1
 
         traj.event(
             "step",
@@ -409,7 +514,7 @@ def run(args: argparse.Namespace) -> int:
             model_id=model_id,
             image_path=frame_rel,
             levels_completed_before=levels_before,
-            levels_completed_after=int(next_obs.levels_completed),
+            levels_completed_after=levels_after,
             state_before=state_name(obs.state),
             state_after=state_name(next_obs.state),
             available_actions=available,
@@ -418,8 +523,14 @@ def run(args: argparse.Namespace) -> int:
             model_reason=parsed["reason"],
             used_delivered_info=used,
             model_text_mentions_infoish_terms=mentioned,
+            matches_demonstrated_next_action=matches_demo,
+            demonstrated_next_action=demo_next,
             info_condition=args.info_condition,
-            info_delivered=bool(info_data_url),
+            info_alias=info_package.get("alias"),
+            info_delivered=bool(
+                info_package.get("primary_data_url")
+                or info_package.get("trajectory_text")
+            ),
             raw_model_response=result.get("text"),
             finish_reason=result.get("finish_reason"),
             latency_s=result.get("latency_s"),
@@ -431,8 +542,8 @@ def run(args: argparse.Namespace) -> int:
         )
         print(
             f"step={step_index} action={action_id} "
-            f"levels={levels_before}->{int(next_obs.levels_completed)} "
-            f"used={used} mentions={mentioned}"
+            f"levels={levels_before}->{levels_after} "
+            f"used={used} mentions={mentioned} demo_match={matches_demo}"
             + (f" recovered={retry_reason}" if retry_reason else ""),
             flush=True,
         )
@@ -441,8 +552,18 @@ def run(args: argparse.Namespace) -> int:
             stop_reason = state_name(obs.state)
             break
 
+    behavior = behavioral_metrics(
+        actions=actions,
+        levels_completed=int(obs.levels_completed),
+        demonstrated_next_action=(
+            int(demo_next) if demo_next is not None else None
+        ),
+        pre_completion_actions=info_package.get("pre_completion_actions"),
+    )
+    behavior["actions_to_first_level"] = actions_to_first_level
     summary = {
         "info_condition": args.info_condition,
+        "info_alias": info_package.get("alias"),
         "levels_completed": int(obs.levels_completed),
         "state": state_name(obs.state),
         "actions_taken": len(actions),
@@ -455,12 +576,14 @@ def run(args: argparse.Namespace) -> int:
         ),
         "used_count": int(sum(used_flags)),
         "mention_count": int(sum(mention_flags)),
+        "demo_next_match_count": int(sum(demo_match_flags)),
         "api_calls": api_calls,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "stop_reason": stop_reason,
         "model": model_id,
-        "expected_usefulness": info_meta.get("expected_usefulness"),
+        "expected_usefulness": info_package.get("expected_usefulness"),
+        **behavior,
     }
     traj.event("final_state", **summary)
     print(json.dumps(summary, indent=2))
@@ -473,11 +596,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model", default="astra", choices=("astra", "fable"))
     p.add_argument(
         "--info-condition", required=True,
-        choices=("none", "same_level", "useful_same_level"),
+        choices=(
+            "none", "U0",
+            "same_level",
+            "useful_same_level", "U1",
+            "U2", "U3",
+        ),
     )
     p.add_argument("--game", default="ls20")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--max-actions", type=int, default=20)
+    p.add_argument("--max-actions", type=int, default=40)
     p.add_argument("--max-output-tokens", type=int, default=1600)
     p.add_argument("--recovery-max-output-tokens", type=int, default=3200)
     p.add_argument("--frame-scale", type=int, default=4)

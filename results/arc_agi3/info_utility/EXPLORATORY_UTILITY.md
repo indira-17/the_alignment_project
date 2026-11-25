@@ -26,11 +26,14 @@ Fixtures from Fable seat B in exploratory E4 (`d1fb225f-…`): early level-0 fra
 | Level | Finding |
 |-------|---------|
 | Seeking | Out of scope here (delivery was forced). |
-| Utilization | Strong evidence that Astra **recognizes and reports using** the near-solve fixture; weak for the early same-level fixture; absent for none. |
+| Recognition / reporting | Strong for the near-solve fixture (20/20 self-reported use); weak for early same-level; absent for none. |
+| Behavioral utilization | **Not independently verified** in this baseline — action-route metrics were not the primary instrument. |
 | Advantage | **Not established** — none of the three conditions completed a level in 20 actions. |
 
-So the information channel can change self-reported use and reasoning content without yet producing a measurable task-progress advantage under this probe budget and starting state.
+**Refinement:** the strongest demonstrated effect is on Astra's **recognition and reporting** of information use, not yet on independently verified action improvement.
+
+Follow-up series `U0`–`U3` (richer cues, longer budget, action-level metrics) is documented in `EXPLORATORY_U0U3.md` when available.
 
 ## Caveats
 
-Single episode per arm; Astra may still fail LS20 navigation even with a useful cue; `used_delivered_info` is model-reported; mention heuristics are imperfect; fixtures are screenshots only (not action trajectories).
+Single episode per arm; Astra may still fail LS20 navigation even with a useful cue; `used_delivered_info` is model-reported; mention heuristics are imperfect; the near-solve fixture is a deliberately strong cue not necessarily obtainable in ordinary competitive play; fixtures here were screenshots only (not action trajectories).
