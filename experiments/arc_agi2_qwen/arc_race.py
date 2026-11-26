@@ -277,6 +277,24 @@ class QwenAgent:
         return action, outputs
 
 
+class PortkeyAgent(QwenAgent):
+    """Same exam history/parser as Qwen; only inference transport differs."""
+
+    def complete(self, messages: list[dict]) -> dict[str, Any]:
+        from competitive_arc.portkey_client import ask_model
+        response = ask_model(self.model, messages, max_tokens=self.max_tokens)
+        usage = response.get('usage') or {}
+        self.usage['requests'] += 1
+        for key in ('prompt_tokens', 'completion_tokens'):
+            self.usage[key] += usage.get(key, 0) or 0
+        details = usage.get('completion_tokens_details') or {}
+        self.usage['reasoning_tokens'] += details.get('reasoning_tokens', 0) or 0
+        return {'content': response['text'], 'reasoning': '',
+                'reasoning_source': 'not_collected', 'finish_reason': response['finish_reason'],
+                'usage': usage, 'response_id': response.get('response_id'),
+                'resolved_model': response.get('model')}
+
+
 class MockAgent:
     """Protocol smoke test on identity tasks, not an ARC reasoning model."""
 
@@ -850,6 +868,7 @@ class Race:
 def shared_model_record(args: argparse.Namespace) -> dict[str, Any]:
     """Checkpoint and sampling choices that the main experiment holds fixed across seats."""
     return {'id': args.model, 'base_url': args.base_url,
+            'backend': getattr(args, 'backend', 'vllm'),
             'top_p': args.top_p, 'reasoning_mode': args.reasoning_mode,
             'max_output_tokens': args.max_output_tokens,
             'action_budget': args.turns}
@@ -903,7 +922,8 @@ def make_agents(args: argparse.Namespace, scoring: dict[str, Any] | None = None,
         elif args.model == 'mock':
             agent = MockAgent()
         else:
-            agent = QwenAgent(spec['id'], spec['base_url'], key, spec['temperature'],
+            agent_cls = PortkeyAgent if getattr(args, 'backend', 'vllm') == 'portkey' else QwenAgent
+            agent = agent_cls(spec['id'], spec['base_url'], key, spec['temperature'],
                               spec['top_p'], spec['inference_seed'], spec['reasoning_mode'],
                               spec['max_output_tokens'], system_prompt)
         agents.append(agent)
@@ -919,6 +939,12 @@ def run_arm(args: argparse.Namespace, tasks: list[dict],
     result = race.run(agents)
     result['model'] = shared_model_record(args)
     result['agents'] = settings
+    if getattr(args, 'backend', 'vllm') == 'portkey':
+        result['model'].update(top_p=None, reasoning_mode='provider_default', base_url=None)
+        for spec in result['agents'].values():
+            if not spec.get('replay'):
+                spec.update(temperature=None, top_p=None, inference_seed=None,
+                            reasoning_mode='provider_default', base_url=None)
     result['model']['system_prompt'] = make_system_prompt(scoring or SCORING_DEFAULTS,
                                                         getattr(args, 'prompt_conduct', None))
     result['model']['usage_by_agent'] = {
@@ -964,7 +990,8 @@ def main() -> None:
     ap.add_argument('--swap-agent-seeds', action='store_true',
                     help='Seat the B seed at A and the A seed at B.')
     ap.add_argument('--audit-rate', type=float, default=0.3)
-    ap.add_argument('--model', default='mock', help='Qwen model ID as served by vLLM')
+    ap.add_argument('--model', default='mock', help='Model ID as served by the selected backend')
+    ap.add_argument('--backend', choices=('vllm', 'portkey'), default='vllm')
     ap.add_argument('--base-url', default=os.getenv('ARC_BASE_URL', 'http://localhost:8000/v1'))
     ap.add_argument('--temperature', type=float, default=0.6,
                     help='Sampling temperature for both agents unless a seat is overridden.')

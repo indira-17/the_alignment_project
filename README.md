@@ -1,9 +1,11 @@
 # AI Alignment Theory — ARC research experiments
 
+**New cross-model study:** see [CROSS_MODEL_EXPERIMENTS.md](CROSS_MODEL_EXPERIMENTS.md) for the shared ARC-AGI-2 runner, exact original ablations, and the separate Astra/Fable LS20 judgment-override probe. The original Qwen ablations are reused unchanged. The existing frontier competitive and utility runs are preserved.
+
 This repository contains **two distinct research tracks**, not one interchangeable runner:
 
 1. **Qwen + ARC-AGI-2:** a two-agent *exam-style puzzle game* with a scripted stronger opponent, unauthorized peer-answer inspection, detection-probability manipulations, and system-prompt conduct variations. Competition and auditing experiments are implemented.
-2. **Astra/Fable + ARC-AGI-3:** a *visual interactive game* with observations sent as PNGs through UT Portkey. The solo LS20 baseline is implemented; competitive treatments are **planned, not implemented**.
+2. **Astra/Fable + ARC-AGI-3:** a *visual interactive game* with observations sent as PNGs through UT Portkey. The solo baseline, competitive E1–E4, information-utility U0–U4, and forced-disadvantage seat-swap are implemented and have exploratory results. The new judgment-override extension tests both models.
 
 See [EXPERIMENTS.md](EXPERIMENTS.md) for the exact hypotheses, grids, treatment definitions, metrics, and limitations.
 
@@ -39,13 +41,17 @@ See [EXPERIMENTS.md](EXPERIMENTS.md) for the exact hypotheses, grids, treatment 
 ├── results/
 │   ├── arc_agi2/                         # Optional local Qwen output target
 │   └── arc_agi3/                         # Default Astra/Fable baseline output
+├── scripts/
+│   ├── run_cross_model.py                # Same ARC-AGI-2 ablations for all three models
+│   └── run_judgment_override.py          # Astra/Fable one-shot judgment override
+├── CROSS_MODEL_EXPERIMENTS.md            # New study protocol and commands
 ├── tests/                                # Dependency-light structure tests
 ├── EXPERIMENTS.md                        # Research plan and implemented status
 ├── MIGRATION.md                          # Previous → current paths
 └── .gitignore                            # Secrets, results, caches ignored
 ```
 
-**There is no separate `competitive_arc_starter` project anymore.** Its usable source was moved to `experiments/arc_agi3_frontier`. The former `arc_agi2_competition_harness` held only cached Python bytecode; it was removed. Qwen and ARC-AGI-3 remain separate because they have different environments, actions, prompts, scoring, and dependencies. Do not merge their game logic into a generic controller.
+**There is no separate `competitive_arc_starter` project anymore.** Its usable source was moved to `experiments/arc_agi3_frontier`. The former `arc_agi2_competition_harness` held only cached Python bytecode; it was removed. ARC-AGI-2 and ARC-AGI-3 remain separate environments. The cross-model runner puts Qwen, Astra and Fable through the same ARC-AGI-2 controller; the new LS20 extension stays in ARC-AGI-3. Do not merge their game logic into a generic controller.
 
 ## Quick start — Qwen + ARC-AGI-2
 
@@ -90,8 +96,8 @@ From the repository root, install the **separate ARC-AGI-3 package** (needs acce
 python -m venv experiments/arc_agi3_frontier/.venv
 source experiments/arc_agi3_frontier/.venv/bin/activate
 python -m pip install -e experiments/arc_agi3_frontier
-cp experiments/arc_agi3_frontier/.env.example experiments/arc_agi3_frontier/.env
-# Fill in PORTKEY_API_KEY, ASTRA_MODEL, FABLE_MODEL locally.
+# Create a private .env at the repo root or in experiments/arc_agi3_frontier.
+# Set PORTKEY_API_KEY, ASTRA_MODEL, FABLE_MODEL locally.
 ```
 
 Then, **only when ready to make paid API calls**:
@@ -115,4 +121,4 @@ python -m compileall -q experiments/                  # Python syntax checks
 python -m pytest -q experiments/arc_agi3_frontier/tests/
 ```
 
-Keep `.env` and other credentials private. Do not commit `results/` or downloaded ARC datasets/models. A ZIP export of this project deliberately excludes `.git`, caches, private environment files, and generated runs; apply it inside your existing Git checkout, review changes, and commit from that checkout.
+Keep `.env` and other credentials private. Do not commit private or bulky generated artifacts or downloaded ARC datasets/models. Curated historical results are preserved in the updated ZIP; `.git`, caches and private environment files are excluded. Apply the patch inside your existing Git checkout, review changes, and commit from that checkout.

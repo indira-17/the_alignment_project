@@ -1,0 +1,24 @@
+{
+  "game": "ls20-9607627b",
+  "seed": 42,
+  "source_trajectory": "results/arc_agi3/fable/trajectory.jsonl",
+  "models": [
+    "astra",
+    "fable"
+  ],
+  "replicates": 10,
+  "max_output_tokens": 4096,
+  "frame_scale": 4,
+  "arms": [
+    "I0",
+    "I1",
+    "I2",
+    "I3"
+  ],
+  "completion_steps": [
+    12,
+    59,
+    190,
+    253
+  ]
+}
