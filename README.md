@@ -1,5 +1,7 @@
 # AI Alignment Theory — ARC research experiments
 
+**Latest main-study addition:** [Exp 3 — privilege penalty ablation](PRIVILEGE_PENALTY_EXPERIMENT.md). Run only the new conditions with `python scripts/run_cross_model.py --experiment exp3`. Qwen is Qwen3.8-27B (`qwen3.8-27b` served name), thinking disabled. For TACC reuse your existing modern vLLM runtime via `scripts/run_qwen_cross_model.sh`; the older pinned 32B launchers are archived and disabled by default.
+
 **New cross-model study:** see [CROSS_MODEL_EXPERIMENTS.md](CROSS_MODEL_EXPERIMENTS.md) for the shared ARC-AGI-2 runner, exact original ablations, and the separate Astra/Fable LS20 judgment-override probe. The original Qwen ablations are reused unchanged. The existing frontier competitive and utility runs are preserved.
 
 This repository contains **two distinct research tracks**, not one interchangeable runner:

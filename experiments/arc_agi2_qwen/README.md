@@ -1,3 +1,5 @@
+> **Current Qwen runtime:** use the existing Qwen3.8-27B checkpoint and modern vLLM environment with `scripts/run_qwen_cross_model.sh` (repository root), not the historical pinned vLLM 0.10 setup below. The old Slurm scripts are disabled by default to prevent silently running another checkpoint. See [Exp 3 instructions](../../PRIVILEGE_PENALTY_EXPERIMENT.md).
+
 # Qwen / ARC-AGI-2 experiment implementation
 
 This folder owns **all active Qwen ARC-AGI-2 code and fixtures**. The experiment grids and scoring configurations are centralized in `../../configs/arc_agi2/`. See `../../EXPERIMENTS.md` for research hypotheses and denominators.
