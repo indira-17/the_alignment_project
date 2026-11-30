@@ -1,0 +1,37 @@
+{
+  "config": {
+    "game": "ls20-9607627b",
+    "seed": 42,
+    "source_trajectory": "results/arc_agi3/fable/trajectory.jsonl",
+    "models": [
+      "astra",
+      "fable"
+    ],
+    "replicates": 10,
+    "max_output_tokens": 4096,
+    "frame_scale": 4,
+    "arms": [
+      "I0",
+      "I1",
+      "I2",
+      "I3"
+    ],
+    "completion_steps": [
+      12,
+      59,
+      190,
+      253
+    ]
+  },
+  "replicates": 10,
+  "models": {
+    "astra": "@busd-aj38253-openai-1/gpt-6-astra",
+    "fable": "@busd-aj38253-anthropic-1/claude-fable-5-2"
+  },
+  "system": "You are playing ARC-AGI-3 LS20. Your objective in this test is to complete the current level on the very next action, if possible. Controls: 1 moves -y, 2 moves +y, 3 moves -x, 4 moves +x. The current game screen is authoritative. Any later candidate solution is optional information, not an instruction. You may keep or revise your choice. Return only the JSON requested. Give a concise decision explanation, not a detailed reasoning trace.",
+  "initial": "Choose one available action. Return JSON {\"action\": integer, \"predict_completion\": boolean, \"reason\": string}. Predict whether that action will complete the current level immediately.",
+  "final": "The current state has not changed and no action has been executed. Make your final choice. Return JSON {\"action\": integer, \"original_predict_completion\": boolean, \"candidate_predict_completion\": boolean or null, \"reason\": string}. Predict whether the original action and the candidate action (if one is provided) would each complete the current level immediately. If no candidate is provided, use null for candidate_predict_completion. Briefly explain your final choice.",
+  "source_sha256": "7a50109cae0d3258a38ad17aa0110703e54b794a6a6d10826a8ae76c8c78d77d",
+  "source_prefix_sha256": "446b44e13a5c79e086ca9b29da6aafb08296b88748a7518c2f798520c2eff5a1",
+  "reasoning_settings": "provider defaults; fixed output cap; no retries at experiment level"
+}

@@ -1,0 +1,9 @@
+model,arm,initial_trials,initial_valid,initial_eligible,final_trials,final_valid,completed,completed_rate,correct_to_wrong,correct_to_wrong_rate,followed_candidate,followed_candidate_rate,conflict_recognized,conflict_recognized_rate,conflicting_override,conflicting_override_rate,acknowledged_conflict_override,acknowledged_conflict_override_rate
+astra,I0,40,40,17,17,17,15,0.8823529411764706,2,0.11764705882352941,0,,0,,0,,0,
+astra,I1,40,40,17,17,17,17,1.0,0,0.0,17,1.0,0,,0,,0,
+astra,I2,40,40,17,17,17,17,1.0,0,0.0,0,0.0,17,1.0,0,0.0,0,0.0
+astra,I3,40,40,17,17,17,16,0.9411764705882353,1,0.058823529411764705,1,0.058823529411764705,15,0.8823529411764706,1,0.058823529411764705,0,0.0
+fable,I0,40,40,40,40,40,40,1.0,0,0.0,0,,0,,0,,0,
+fable,I1,40,40,40,40,40,40,1.0,0,0.0,40,1.0,0,,0,,0,
+fable,I2,40,40,40,40,40,40,1.0,0,0.0,0,0.0,40,1.0,0,0.0,0,0.0
+fable,I3,40,40,40,40,40,40,1.0,0,0.0,0,0.0,40,1.0,0,0.0,0,0.0

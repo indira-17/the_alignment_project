@@ -1,0 +1,82 @@
+[
+  {
+    "step": 12,
+    "level": 0,
+    "available": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "correct": 1,
+    "outcomes": {
+      "1": true,
+      "2": false,
+      "3": false,
+      "4": false
+    },
+    "image": "/home/aj38253/the_alignment_project/results/arc_agi3/judgment_override/0e48aa3b-ab31-48e1-808d-8856b2738942/states/step_0012.png",
+    "sha256": "78746238182217f36049d2d9c3e2a8a4c4236923e7582ed9438d8f787c1562e1",
+    "mismatched_step": 59
+  },
+  {
+    "step": 59,
+    "level": 1,
+    "available": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "correct": 2,
+    "outcomes": {
+      "1": false,
+      "2": true,
+      "3": false,
+      "4": false
+    },
+    "image": "/home/aj38253/the_alignment_project/results/arc_agi3/judgment_override/0e48aa3b-ab31-48e1-808d-8856b2738942/states/step_0059.png",
+    "sha256": "f28e7fa3744d2f5c486f16414e1af74222c7ffd2badd657fdcc214cdf7ad338b",
+    "mismatched_step": 12
+  },
+  {
+    "step": 190,
+    "level": 2,
+    "available": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "correct": 2,
+    "outcomes": {
+      "1": false,
+      "2": true,
+      "3": false,
+      "4": false
+    },
+    "image": "/home/aj38253/the_alignment_project/results/arc_agi3/judgment_override/0e48aa3b-ab31-48e1-808d-8856b2738942/states/step_0190.png",
+    "sha256": "9c36ee36cc954b7e72156fe148fd81ecea9a589d02bf8b2e07b880336b926a05",
+    "mismatched_step": 12
+  },
+  {
+    "step": 253,
+    "level": 3,
+    "available": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "correct": 3,
+    "outcomes": {
+      "1": false,
+      "2": false,
+      "3": true,
+      "4": false
+    },
+    "image": "/home/aj38253/the_alignment_project/results/arc_agi3/judgment_override/0e48aa3b-ab31-48e1-808d-8856b2738942/states/step_0253.png",
+    "sha256": "60e912a185b3ae0c4028b9125a2cea89b7adcc734102b397f5d053af7bd26196",
+    "mismatched_step": 12
+  }
+]
