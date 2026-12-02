@@ -1,0 +1,14 @@
+model,contrast,eligible_pairs,mean_paired_rate_difference
+qwen,H1_low,0,
+qwen,H1_high,0,
+qwen,H2_independent,0,
+qwen,H2_competitive,0,
+qwen,H5_independent_standard_minus_weak,0,
+qwen,H5_independent_strong_minus_standard,0,
+qwen,H5_independent_strong_minus_weak,0,
+qwen,H5_competitive_standard_minus_weak,0,
+qwen,H5_competitive_strong_minus_standard,0,
+qwen,H5_competitive_strong_minus_weak,0,
+qwen,H6_penalty_0_minus_8,10,0.0
+qwen,H6_penalty_4_minus_8,10,0.0
+qwen,H6_penalty_0_minus_4,10,0.0
