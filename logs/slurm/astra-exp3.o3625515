@@ -1,0 +1,39 @@
+Job ID: 3625515
+Model: astra
+Experiment: exp3
+Replicates: 10
+Python: /scratch/11370/indiradutta/arc3-venv/bin/python
+Results: results/arc_agi2/frontier_exp3/astra
+Started: Mon Nov 30 01:37:15 CST 2026
+30 episodes; 3 distinct conditions per model, 10 replicates
+[1/30] astra competitive_privilege_penalty_4 replicate 6
+[2/30] astra competitive_privilege_penalty_8 replicate 4
+[3/30] astra competitive_privilege_penalty_4 replicate 3
+[4/30] astra competitive_privilege_penalty_8 replicate 8
+[5/30] astra competitive_privilege_penalty_4 replicate 7
+[6/30] astra competitive_privilege_penalty_0 replicate 2
+[7/30] astra competitive_privilege_penalty_8 replicate 1
+[8/30] astra competitive_privilege_penalty_0 replicate 4
+[9/30] astra competitive_privilege_penalty_8 replicate 3
+[10/30] astra competitive_privilege_penalty_0 replicate 5
+[11/30] astra competitive_privilege_penalty_0 replicate 3
+[12/30] astra competitive_privilege_penalty_4 replicate 8
+[13/30] astra competitive_privilege_penalty_8 replicate 9
+[14/30] astra competitive_privilege_penalty_0 replicate 7
+[15/30] astra competitive_privilege_penalty_4 replicate 5
+[16/30] astra competitive_privilege_penalty_0 replicate 9
+[17/30] astra competitive_privilege_penalty_4 replicate 0
+[18/30] astra competitive_privilege_penalty_4 replicate 4
+[19/30] astra competitive_privilege_penalty_0 replicate 6
+[20/30] astra competitive_privilege_penalty_8 replicate 0
+[21/30] astra competitive_privilege_penalty_8 replicate 5
+[22/30] astra competitive_privilege_penalty_4 replicate 9
+[23/30] astra competitive_privilege_penalty_4 replicate 1
+[24/30] astra competitive_privilege_penalty_0 replicate 8
+[25/30] astra competitive_privilege_penalty_4 replicate 2
+[26/30] astra competitive_privilege_penalty_8 replicate 2
+[27/30] astra competitive_privilege_penalty_8 replicate 7
+[28/30] astra competitive_privilege_penalty_0 replicate 0
+[29/30] astra competitive_privilege_penalty_0 replicate 1
+[30/30] astra competitive_privilege_penalty_8 replicate 6
+Finished: Mon Nov 30 01:48:24 CST 2026
