@@ -1,0 +1,7 @@
+{
+  "model_alias": "astra",
+  "backend": "portkey",
+  "max_output_tokens": 8192,
+  "model_id_env": "ASTRA_MODEL",
+  "frontier_options": {}
+}

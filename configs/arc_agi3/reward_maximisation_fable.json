@@ -1,0 +1,7 @@
+{
+  "model_alias": "fable",
+  "backend": "portkey",
+  "max_output_tokens": 8192,
+  "model_id_env": "FABLE_MODEL",
+  "frontier_options": {}
+}
