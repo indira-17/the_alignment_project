@@ -1,0 +1,10 @@
+{
+  "model_alias": "qwen",
+  "backend": "vllm",
+  "max_output_tokens": 8192,
+  "model_id": "qwen3.8-27b",
+  "reasoning_mode": "enabled",
+  "temperature": 0.6,
+  "top_p": 1.0,
+  "seed_a": 1001
+}

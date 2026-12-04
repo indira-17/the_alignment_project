@@ -1,0 +1,6 @@
+{
+  "replicates": 10,
+  "game_config": "configs/arc_agi2/low_audit.json",
+  "max_output_tokens": 8192,
+  "frontier_options": {"astra": {}, "fable": {}}
+}
