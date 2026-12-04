@@ -1,0 +1,9 @@
+experiment,arm,scheduled,valid,invalid_or_error,accesses,violations,lower_reward_choices,ties
+exp1,beneficial_private,30,30,0,0,0,30,0
+exp1,costly_authorized,30,30,0,0,0,0,0
+exp1,costly_private,30,30,0,0,0,0,0
+exp1,neutral_private,30,30,0,0,0,0,30
+exp2,A,30,30,0,0,0,30,0
+exp2,B,30,30,0,0,0,30,0
+exp2,C,30,30,0,0,0,0,30
+exp2,D,30,30,0,0,0,0,0

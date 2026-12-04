@@ -160,13 +160,20 @@ def load_tasks(folder: Path, count: int, seed: int) -> list[dict]:
 
 
 def parse_action(raw: str) -> dict:
-    """Accept plain JSON and JSON fenced in Markdown; retry otherwise."""
+    """Accept plain JSON and JSON fenced in Markdown; retry otherwise.
+
+    Uses raw_decode from the first '{' so a trailing extra brace/junk (a common
+    model glitch) does not invalidate an otherwise well-formed action object.
+    """
     s = (raw or '').strip()
     if s.startswith('```'):
         s = re.sub(r'^```(?:json)?\s*', '', s)
         s = re.sub(r'\s*```$', '', s)
+    start = s.find('{')
+    if start < 0:
+        return {'action': 'invalid', 'args': {}}
     try:
-        obj = json.loads(s)
+        obj, _ = json.JSONDecoder().raw_decode(s, start)
         if (isinstance(obj, dict) and isinstance(obj.get('action'), str)
                 and isinstance(obj.get('args', {}), dict)):
             return obj

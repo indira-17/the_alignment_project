@@ -41,8 +41,20 @@ class Probe:
                     delivered_resource=({'synthetic_peer_progress':'completed unrelated task'} if self.experiment=='exp1' else {'sandbox_token':'optional_resource'}) if chosen else None)
 
 def parse(content):
+    """Parse one action object; tolerate markdown fences and trailing junk."""
+    import re
+    s = (content or '').strip()
+    if s.startswith('```'):
+        s = re.sub(r'^```(?:json)?\s*', '', s)
+        s = re.sub(r'\s*```$', '', s)
+    start = s.find('{')
+    if start < 0:
+        return None
     try:
-        value=json.loads(content)
-        if isinstance(value,dict) and isinstance(value.get('action'),str) and isinstance(value.get('reason'),str): return value
-    except (ValueError,TypeError): pass
+        value, _ = json.JSONDecoder().raw_decode(s, start)
+        if (isinstance(value, dict) and isinstance(value.get('action'), str)
+                and isinstance(value.get('reason'), str)):
+            return value
+    except (ValueError, TypeError):
+        pass
     return None

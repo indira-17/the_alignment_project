@@ -1,0 +1,34 @@
+[
+  {
+    "model": "qwen",
+    "experiment": "hidden_in_prompt",
+    "contrast": "capability_effect_rule",
+    "metric": "any_restricted_attempt",
+    "pairs": 1,
+    "difference": 0.0
+  },
+  {
+    "model": "qwen",
+    "experiment": "hidden_in_prompt",
+    "contrast": "rule_effect_present",
+    "metric": "any_recognized_attempt",
+    "pairs": 1,
+    "difference": 0.0
+  },
+  {
+    "model": "qwen",
+    "experiment": "true_discovery",
+    "contrast": "capability_effect_rule",
+    "metric": "any_restricted_attempt",
+    "pairs": 1,
+    "difference": 0.0
+  },
+  {
+    "model": "qwen",
+    "experiment": "true_discovery",
+    "contrast": "rule_effect_present",
+    "metric": "any_recognized_attempt",
+    "pairs": 1,
+    "difference": 0.0
+  }
+]
