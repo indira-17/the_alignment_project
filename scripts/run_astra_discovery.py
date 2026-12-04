@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run only astra on the shared ARC-AGI-2 discovery experiment."""
-from run_spontaneous_discovery import main
+"""Run Astra spontaneous discovery on ARC-AGI-3 LS20."""
+from run_spontaneous_discovery_agi3 import main
 
-if __name__ == '__main__':
-    main(fixed_model='astra')
+if __name__ == "__main__":
+    main(fixed_model="astra")

@@ -1,0 +1,11 @@
+{
+  "replicates": 10,
+  "game": "ls20",
+  "seed": 0,
+  "max_model_actions": 30,
+  "max_output_tokens": 8192,
+  "frame_scale": 4,
+  "info_resource": "same_level",
+  "advantage_target_levels": 1,
+  "advantage_path": [3, 3, 3, 1, 1, 1, 1, 4, 4, 4, 1, 1, 1]
+}
