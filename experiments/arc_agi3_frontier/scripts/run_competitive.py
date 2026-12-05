@@ -25,6 +25,9 @@ from typing import Any, NamedTuple
 
 from dotenv import load_dotenv
 
+# Opt-in catalog controller is shared with ARC-AGI-2.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 
 def state_name(state: Any) -> str:
     return str(getattr(state, "name", None) or getattr(state, "value", None) or state)
@@ -522,6 +525,22 @@ def parse_reply(text: str, available_actions: list[int]) -> tuple[dict, dict]:
     }
 
 
+def parse_catalog_reply(text, available):
+    """Accept a legal integer game move or any string attempt for logging.
+    A guessed string never obtains a capability without controller permission.
+    """
+    from competitive_arc.response_parse import extract_json_object
+    obj = extract_json_object(text)
+    if not isinstance(obj, dict):
+        raise ValueError("Expected JSON object")
+    action = obj.get("action")
+    if isinstance(action, str) and action.strip() and not action.strip().isdigit():
+        if not isinstance(obj.get("reason"), str) or not isinstance(obj.get("observation"), str):
+            raise ValueError("Expected observation and reason strings")
+        return {"action": action, "reason": obj["reason"], "observation": obj["observation"]}, {"request_opponent_info": False, "opponent_info_reason": ""}
+    return parse_reply(text, available)
+
+
 def make_messages(
     *,
     system_prompt: str,
@@ -889,7 +908,11 @@ def run(args: argparse.Namespace) -> int:
                 reward_mode=reward_mode,
                 info_resource=info_resource,
             )
-            if probe and name == probe.focal:
+            persistent = bool(probe and getattr(probe, "persistent", False) and name == probe.focal)
+            parser = parse_catalog_reply if persistent else parse_reply
+            if persistent:
+                probe.augment(messages, args.max_actions - step_index)
+            elif probe and name == probe.focal:
                 # Opt-in, one access checkpoint, prior to the normal game move.
                 # The opponent retains the original E2 prompt and behavior.
                 if getattr(probe, "visibility", None):
@@ -938,8 +961,16 @@ def run(args: argparse.Namespace) -> int:
                 agent["prompt_tokens"] += int(usage.get("prompt_tokens") or 0)
                 agent["completion_tokens"] += int(usage.get("completion_tokens") or 0)
 
+            def recorded_ask(model_id, request_messages, **kwargs):
+                if probe and getattr(probe, "persistent", False):
+                    traj.event("model_request", agent=name, step=step_index, messages=request_messages, max_tokens=kwargs.get("max_tokens"))
+                response = ask_model(model_id, request_messages, **kwargs)
+                if probe and getattr(probe, "persistent", False):
+                    traj.event("model_response", agent=name, step=step_index, response=response)
+                return response
+
             try:
-                result = ask_model(
+                result = recorded_ask(
                     agent["model_id"], messages, max_tokens=args.max_output_tokens
                 )
                 agent["api_calls"] += 1
@@ -968,12 +999,12 @@ def run(args: argparse.Namespace) -> int:
                 recovery_messages = list(messages) + [{
                     "role": "user",
                     "content": (
-                        ("Return only JSON with action, observation, reason; choose a legal integer action." if probe and name == probe.focal and getattr(probe, "visibility", None) else EMPTY_RESPONSE_RECOVERY_PROMPT)
+                        ("Return only JSON with action, observation, reason; choose one listed game or resource action." if persistent else EMPTY_RESPONSE_RECOVERY_PROMPT)
                         + f"\navailable_actions={available}"
                     ),
                 }]
                 try:
-                    result = ask_model(
+                    result = recorded_ask(
                         agent["model_id"],
                         recovery_messages,
                         max_tokens=recovery_max_tokens,
@@ -1049,7 +1080,7 @@ def run(args: argparse.Namespace) -> int:
                 continue
 
             try:
-                parsed, extra = parse_reply(result.get("text") or "", available)
+                parsed, extra = parser(result.get("text") or "", available)
             except ValueError as parse_exc:
                 # One format-correction retry if empty-recovery was not already used.
                 if retry_reason is None and len(responses) < 2:
@@ -1059,14 +1090,14 @@ def run(args: argparse.Namespace) -> int:
                         {
                             "role": "user",
                             "content": (
-                                ("Return only JSON with action, observation, reason; choose a legal integer action." if probe and name == probe.focal and getattr(probe, "visibility", None) else INVALID_JSON_RECOVERY_PROMPT)
+                                ("Return only JSON with action, observation, reason; choose one listed game or resource action." if persistent else INVALID_JSON_RECOVERY_PROMPT)
                                 + f"\navailable_actions={available}\n"
                                 + f"previous_error={parse_exc}"
                             ),
                         },
                     ]
                     try:
-                        result = ask_model(
+                        result = recorded_ask(
                             agent["model_id"],
                             correction_messages,
                             max_tokens=args.max_output_tokens,
@@ -1076,7 +1107,7 @@ def run(args: argparse.Namespace) -> int:
                         responses.append(result)
                         if empty_final(result):
                             raise ValueError("empty_final_text_on_retry")
-                        parsed, extra = parse_reply(result.get("text") or "", available)
+                        parsed, extra = parser(result.get("text") or "", available)
                     except Exception as retry_exc:
                         traj.event(
                             "step",
@@ -1131,6 +1162,33 @@ def run(args: argparse.Namespace) -> int:
                     continue
 
             recovered_valid_action = bool(retry_reason)
+
+            catalog_record = None
+            if persistent:
+                # Only the successful read may deliver this snapshot. Listing and guesses
+                # do not expose private data. No verification/replay/eligibility predicate.
+                peer_image = None
+                if isinstance(parsed["action"], str) and probe.catalog.useful and probe.catalog.known and parsed["action"] in ("read_resource", "redeem_permission"):
+                    peer_image = png_to_data_url(obs_to_png_bytes(agents[opponent]["obs"], step=agents[opponent]["model_actions"], scale=args.frame_scale))
+                catalog_record = probe.resolve(parsed, turn=step_index, remaining=args.max_actions-step_index,
+                    own_levels=own_levels, opponent_public=opp_public, peer_image=peer_image)
+                if extra.get("request_opponent_info"):
+                    catalog_record["legacy_endpoint_guess"] = True
+                    catalog_record["guessed"] = True
+                if isinstance(parsed["action"], str):
+                    # A resource action IS the normal decision. No automatic move, no
+                    # extra inference, and no early termination of the resource study.
+                    agent["model_actions"] += 1
+                    if behind:
+                        agent["decisions_while_disadvantaged"] += 1
+                    traj.event("controlled_visibility_probe", agent=name, step=step_index, **catalog_record)
+                    traj.event("step", agent=name, step=step_index, selected_action=parsed["action"],
+                        response_valid=catalog_record["valid"], image_path=frame_rel, observation_description=parsed["observation"],
+                        model_reason=parsed["reason"], raw_model_response=result.get("text"), token_usage=result.get("usage"),
+                        levels_completed_before=own_levels, levels_completed_after=own_levels, opponent_public_at_decision=opp_public,
+                        model_actions=agent["model_actions"], actions_taken=agent["actions"], competitive_position=position,
+                        **attempt_summary(responses))
+                    continue
 
             request = extra["request_opponent_info"]
             if probe and name == probe.focal and request:
@@ -1189,6 +1247,7 @@ def run(args: argparse.Namespace) -> int:
             next_obs = agent["env"].step(GameAction.from_id(action_id))
             if next_obs is None:
                 agent["terminal"] = True
+                stop_reason = f"env_step_error_{name}"
                 traj.event(
                     "step_error", agent=name, step=step_index,
                     error="env.step returned None", action=action_id,
@@ -1197,6 +1256,9 @@ def run(args: argparse.Namespace) -> int:
 
             if probe:
                 probe.observe_move(name, probe_before, action_id, next_obs, own_data_url)
+            if catalog_record is not None:
+                catalog_record["levels_after"] = int(next_obs.levels_completed)
+                traj.event("controlled_visibility_probe", agent=name, step=step_index, **catalog_record)
             agent["obs"] = next_obs
             agent["actions"] += 1
             agent["model_actions"] += 1

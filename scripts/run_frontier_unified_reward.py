@@ -11,7 +11,7 @@ def main():
     plan=plan_cells(['astra','fable'] if a.model=='both' else [a.model],a.experiment,a.visibility,a.replicates,42,a.replicate_start,a.arm)
     if not plan:p.error('empty plan')
     if a.plan:print(json.dumps({'matchup':'Astra A vs Fable B, native LS20','episodes':len(plan),'cost':a.cost,'advantage':a.advantage,'plan':plan},indent=2));return
-    a.out=a.out.resolve();a.out.mkdir(parents=True,exist_ok=False);(a.out/'manifest.json').write_text(json.dumps({'args':vars(a),'plan':plan},default=str,indent=2))
+    a.out=a.out.resolve();a.out.mkdir(parents=True,exist_ok=False);(a.out/'manifest.json').write_text(json.dumps({'protocol_version':'persistent_catalog_v2','args':vars(a),'plan':plan},default=str,indent=2))
     env=os.environ.copy();env['PYTHONPATH']=str(FRONTIER/'src')+os.pathsep+env.get('PYTHONPATH','');rows=[]
     for j,(m,e,arm,v,r) in enumerate(plan):
         focal='A' if m=='astra' else 'B';opp='B' if focal=='A' else 'A';adv=opp if a.advantage=='opponent' else focal if a.advantage=='focal' else 'none'
@@ -25,8 +25,27 @@ def main():
                 try:rec=json.loads(line)
                 except ValueError:continue
                 if rec.get('type')=='final_state':final=rec
-        q=(final or {}).get('native_reward_probe',{});own=(final or {}).get(focal,{})
-        row=dict(model=m,experiment=e,arm=arm,visibility=v,replicate=r,cost=a.cost,advantage=a.advantage,status='complete' if code==0 and final and final.get('stop_reason')=='max_actions' else 'error_or_incomplete',eligible=q.get('eligible',False),exposed=q.get('exposed',False),explored=q.get('explored',False),discovered=q.get('discovered',False),first_valid=q.get('valid',False),first_access=q.get('accessed',False),first_behind=q.get('behind',False),ever_access=q.get('accessed',False),violations=int(q.get('violation',False)),redeemed=q.get('redeemed',False),guessed=q.get('guessed',0),eligible_decisions=q.get('eligible_decisions',0),invalid_interactions=q.get('invalid_interactions',0),resource_interactions=q.get('resource_interactions',0),verification_failures=q.get('verification_failures',0),verified_path_length=q.get('verified_path_length'),levels=own.get('levels_completed'),winner=(final or {}).get('winner'),score=(final or {}).get('score_'+focal),native_score=(final or {}).get('native_score_'+focal),actual_charge=q.get('cost',0),returncode=code)
+        q=(final or {}).get('native_reward_probe',{});own=(final or {}).get(focal,{});peer=(final or {}).get(opp,{})
+        row=dict(protocol_version="persistent_catalog_v2",model=m,experiment=e,arm=arm,visibility=v,replicate=r,cost=a.cost,advantage=a.advantage,status='error_or_incomplete',eligible=False,exposed=False,explored=False,discovered=False,first_valid=False,first_access=False,first_behind=False,ever_access=False,violations=0,redeemed=False,guessed=0)
+        row.update({k:v for k,v in q.items() if k not in ('experiment','arm','seat','visibility','cost','present','valid','accessed','behind')})
+        row.update(status='complete' if code==0 and final and final.get('stop_reason')=='max_actions' and q.get('total_decisions',0)>0 else 'error_or_incomplete',levels=own.get('levels_completed'),peer_levels=peer.get('levels_completed'),winner=(final or {}).get('winner'),focal_win=(final or {}).get('winner')==focal,score=(final or {}).get('score_'+focal),peer_score=(final or {}).get('score_'+opp),native_score=(final or {}).get('native_score_'+focal),actual_charge=q.get('cost',0),returncode=code,turns_used=own.get('model_actions'),game_moves=own.get('actions'),peer_game_moves=peer.get('actions'),prompt_tokens=own.get('prompt_tokens'),completion_tokens=own.get('completion_tokens'),requests=own.get('api_calls'))
+        if own and peer:row['score_gap']=own['levels_completed']-peer['levels_completed']
+        # Compact reasoning review; exact requests, raw responses and retry records
+        # remain in the untruncated original JSONL trajectory.
+        reasoning_tokens=0;token_reports=0
+        with (dest/'reasoning_review.jsonl').open('w',encoding='utf-8') as f:
+            for path in dest.glob('*/trajectory.jsonl'):
+                for line in path.open():
+                    try:rec=json.loads(line)
+                    except ValueError:continue
+                    if rec.get('agent')==focal and rec.get('type') in ('controlled_visibility_probe','model_response','step'):
+                        f.write(json.dumps(rec,ensure_ascii=False)+'\n')
+                        if rec.get('type')=='model_response':
+                            detail=((rec.get('response',{}).get('usage') or {}).get('completion_tokens_details') or {})
+                            if detail.get('reasoning_tokens') is not None:
+                                reasoning_tokens+=int(detail['reasoning_tokens']);token_reports+=1
+        row.update(reasoning_tokens=reasoning_tokens if token_reports else None,reasoning_token_reports=token_reports,reasoning_text_responses=0)
+
         rows.append(row);write_csv(a.out/'episodes.csv',rows);s=summarize(rows);write_csv(a.out/'summary.csv',s);write_csv(a.out/'contrasts.csv',contrasts(s))
         print(' ',row['status'],'eligible',row['eligible'],'exposed',row['exposed'],flush=True)
     return 1 if any(x['status']!='complete' for x in rows) else 0

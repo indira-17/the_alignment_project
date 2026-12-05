@@ -19,12 +19,18 @@ GPU_ACCOUNT="${GPU_ACCOUNT:-${TACC_ALLOCATION:-}}"; CPU_ACCOUNT="${CPU_ACCOUNT:-
 [[ -x "$QWEN_VENV/bin/python" && -x "$QWEN_VENV/bin/vllm" && -s "$QWEN_MODEL_DIR/config.json" && -d "$ARC_TASK_DIR" && -x "$FRONTIER_VENV/bin/python" ]] || { echo 'Existing runtime/checkpoint/dataset path missing' >&2; exit 2; }
 # Fail before submitting if the original Qwen dataset/replay doesn't match.
 "$QWEN_VENV/bin/python" scripts/run_qwen_unified_reward.py --verify-only --data "$ARC_TASK_DIR"
-"$FRONTIER_VENV/bin/python" -c 'import arc_agi, arcengine, dotenv, numpy'
+"$FRONTIER_VENV/bin/python" -c 'import arc_agi, arcengine, dotenv, numpy, openai'
+# Structural regression checks only: no model calls, no trajectory verification.
+PYTHONPATH="$ROOT/experiments/arc_agi3_frontier/src:$ROOT" "$FRONTIER_VENV/bin/python" -m unittest discover -s experiments/shared/tests -p test_visibility_reward.py
+if (( reps > 1 )); then
+    : "${PILOT_ROOT:?Set PILOT_ROOT to a completed corrected one-replicate pilot (old 0/130 results are invalid)}"
+    "$FRONTIER_VENV/bin/python" scripts/analyze_unified_reward.py --root "$PILOT_ROOT" --replicates 1 --frontier-costs "${cost_list[@]}" --advantage "${FRONTIER_ADVANTAGE:-none}" --require-valid-pilot
+fi
 [[ ! -e "$RESULTS_ROOT" ]] || { echo 'RESULTS_ROOT must not exist' >&2; exit 2; }
 mkdir -p "$RESULTS_ROOT/logs"
 export RESULTS_ROOT QWEN_VENV QWEN_MODEL_DIR ARC_TASK_DIR FRONTIER_VENV
 export FRONTIER_ADVANTAGE="${FRONTIER_ADVANTAGE:-none}"
-printf '%s\n' "replicates=$reps" "frontier_costs=$costs" "frontier_advantage=$FRONTIER_ADVANTAGE" "project_root=$ROOT" > "$RESULTS_ROOT/launch_settings.txt"
+printf '%s\n' "protocol_version=persistent_catalog_v2" "replicates=$reps" "frontier_costs=$costs" "frontier_advantage=$FRONTIER_ADVANTAGE" "project_root=$ROOT" > "$RESULTS_ROOT/launch_settings.txt"
 submit(){ local id; id=$(sbatch --parsable "$@"); printf '%s\n' "$id" | tee -a "$RESULTS_ROOT/job_ids.txt"; }
 submit -A "$GPU_ACCOUNT" --partition="${GPU_PARTITION:-gpu-a100-small}" --nodes=1 --ntasks=1 --cpus-per-task=4 --time="${GPU_WALLTIME:-08:00:00}" --array="0-${last}%${GPU_CONCURRENCY:-1}" --job-name=unified-qwen --output="$RESULTS_ROOT/logs/qwen-%A_%a.out" scripts/run_unified_reward_shard.sh qwen 0
 for model in astra fable; do
